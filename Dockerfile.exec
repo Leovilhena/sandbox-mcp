@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim AS build
+
+WORKDIR /build
+COPY pyproject.toml README.md LICENSE ./
+COPY src/ src/
+RUN pip install --no-cache-dir --target=/install .
+
+FROM python:3.12-slim
+
+# The exec user owns nothing but the workspace. Server code stays root-owned
+# and unreadable to it, so executed code cannot inspect or tamper with the
+# policy layer or the audit trail.
+RUN groupadd -r sandboxrun --gid=10002 \
+    && useradd -r -g sandboxrun --uid=10002 --home-dir=/nonexistent --shell=/usr/sbin/nologin sandboxrun \
+    # The workspace is shared through this group: root writes as owner, the
+    # exec user through the group, and neither needs CAP_DAC_OVERRIDE.
+    && usermod -aG sandboxrun root
+
+COPY --from=build --chown=root:root --chmod=500 /install /opt/sandbox
+
+ENV PYTHONPATH=/opt/sandbox \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    POLICY_PATH=/policy/exec.yaml \
+    AUDIT_PATH=/audit/audit.jsonl \
+    HOST=0.0.0.0 \
+    PORT=8801
+
+# Writable at runtime via tmpfs/mounts; created here so ownership is right
+# before the read-only rootfs is applied.
+RUN mkdir -p /workspace /audit /approvals \
+    && chown sandboxrun:sandboxrun /workspace \
+    && chmod 700 /workspace \
+    && chmod 700 /audit
+
+EXPOSE 8801
+
+# Runs as container-root (unprivileged on the host under a user namespace) so
+# it can drop to uid 10002 per call. Requires only SETUID/SETGID; every other
+# capability should be dropped by the runtime.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD python3 -c "import socket,os,sys; s=socket.create_connection(('127.0.0.1',int(os.environ['PORT'])),3); s.close()" || exit 1
+
+ENTRYPOINT ["python3", "-m", "sandbox_mcp.servers.exec_server"]

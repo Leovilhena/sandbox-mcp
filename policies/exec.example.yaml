@@ -1,0 +1,62 @@
+# Executor policy. Mount this read-only; the container must not be able to
+# rewrite its own rules. Every omitted field falls back to the narrow default.
+
+languages:
+  python:
+    bin: /usr/local/bin/python3
+    # -I isolates the interpreter: no user site-packages, no PYTHON* env
+    # influence, cwd not prepended to sys.path.
+    args: ["-I", "{script}"]
+  bash:
+    bin: /bin/bash
+    args: ["{script}"]
+
+shell:
+  enabled: true
+  bin: /bin/bash
+
+limits:
+  wall_seconds: 30
+  cpu_seconds: 20      # must be <= wall_seconds or it could never fire
+  memory_mb: 256
+  # RLIMIT_NPROC counts every process owned by run_as_uid system-wide, not
+  # just this call's process tree. Safe here because run_as_uid is dedicated
+  # and owns nothing else; if you point run_as_uid at a uid that already runs
+  # processes, raise this or commands will fail to fork with no output.
+  max_processes: 64
+  max_file_mb: 10
+  # Output lands directly in the caller's context and is the most expensive
+  # thing this server produces -- 200000 bytes is roughly 50k tokens per call.
+  # Write bulk results to the workspace instead and read back only what is
+  # needed. Truncation keeps the head *and* the tail, so a traceback at the
+  # end of a noisy run survives.
+  max_output_bytes: 8000
+  kill_grace_seconds: 2.0
+
+workspace:
+  path: /workspace
+  max_mb: 64
+
+# Durable, reusable scripts. The workspace is a tmpfs and dies with the
+# container, so this is the only place accumulated work survives.
+skills:
+  enabled: false
+  path: /skills
+  # Left false deliberately. A persistent, writable store of executable code
+  # is somewhere a prompt injection can leave something behind for a later,
+  # unrelated call to pick up -- a different threat from anything else here,
+  # where every workspace is ephemeral. Turn it on only if you want the agent
+  # curating its own skills, and audit `skill_saved` events if you do.
+  writable: false
+  max_mb: 16
+
+approval:
+  # deny_all | file_queue | command | webhook
+  # file_queue is the only one usable from the executor: it has no network.
+  provider: file_queue
+  queue_dir: /approvals
+  required_for: ["run_command", "run_script"]
+  timeout_seconds: 120   # expiry denies
+
+run_as_uid: 10002
+run_as_gid: 10002
