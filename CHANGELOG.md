@@ -1,0 +1,197 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.4.0] - 2026-07-25
+
+### Added
+- **`contrib/approval-broker/`** — a reference implementation of the other half
+  of `file_queue`. Until now the sandbox wrote `pending/<id>.json` and blocked,
+  and nothing ever answered: every tool in `approval.required_for` could only
+  time out and deny. Standard library only, one file, with console and Telegram
+  adapters. Deliberately outside `src/` so it can never be built into the
+  sandbox image.
+- **Skills** (`skills:` in exec policy): a durable directory of reusable
+  scripts, with `list_skills`, `read_skill`, and — only when
+  `writable: true` — `save_skill`. Off by default.
+
+### Changed
+- **`limits.max_output_bytes` now defaults to 8000, was 200000.** Output goes
+  straight into the caller's context, where 200 kB is roughly 50k tokens *per
+  call*; bulk results belong in the workspace, where they cost nothing until
+  something reads them back. Raise it in policy if you need the old behaviour.
+- **Truncated output keeps the head *and* the tail.** Head-only truncation
+  discarded exactly what is usually wanted: a command that fails after a lot of
+  output puts its traceback last. The marker now reports the omitted byte count.
+
+### Security
+- **Skills are read-only by default.** A persistent, writable store of
+  executable code is somewhere a prompt injection can leave something behind
+  for a later, unrelated call to pick up — a different threat from anything
+  else here, where every workspace is a tmpfs that dies with the container.
+  When `writable` is false the `save_skill` tool is not registered at all
+  rather than registered and failing: an absent tool cannot be talked into
+  trying. Skills are never executed implicitly; they are inert files the caller
+  may choose to run through the normal gated tools.
+- **The broker's Telegram adapter honours only the configured chat id.** A bot
+  username is discoverable, so without that check a stranger could approve
+  arbitrary sandbox commands with nothing but the bot's handle.
+- **Request ids are validated before becoming filenames** in the broker, and
+  decisions are written atomically (temp file, then rename) — the sandbox polls
+  for that path, and a half-written file would parse as a denial.
+- Approval detail shown to a human is truncated, so an enormous or hostile
+  command cannot flood the notification channel.
+
+## [0.3.0] - 2026-07-25
+
+### Added
+- **API routes**: policy may declare that a page URL be rewritten to the
+  site's JSON API for the same content, with a host pattern, a path regex, a
+  URL template, and the fields to extract. No per-site code.
+
+  This closes a measured regression against `wiki-fetch`, which returned 435
+  characters of clean prose where the generic fetcher returned ~8000 of page
+  furniture — not because it was better written, but because it asked for a
+  different resource. With a route, the same article now yields 559 characters
+  of clean prose.
+
+### Security
+- **A route is a rewrite, never a bypass.** The rewritten URL is re-validated
+  against the allowlist, denylist, and SSRF guard before anything is
+  requested; a route pointing off-allowlist or at a private address is
+  refused. Two tests exist solely to prove this.
+- **Substituted values are percent-encoded** with an empty safe set, so a
+  title containing `/`, `?`, `#`, or `..` cannot climb out of its path
+  segment and address a different endpoint.
+- **Substitution is not `str.format`.** Format strings reach attributes and
+  indexes (`{host.__class__}`) and these values derive from a caller-supplied
+  URL; an explicit regex over `{name}` tokens is used instead.
+- **Route errors are load-time failures.** An invalid path regex, or a URL
+  template naming a placeholder no capture group provides, refuses startup
+  rather than failing on the first request that happens to take that route.
+- Regex matching is length-bounded: policy is trusted, but a pathological
+  pattern against an unbounded caller-supplied path is a hang.
+
+### Documentation
+- The User-Agent is documented as deliberately **policy-only**. A
+  caller-settable header sent to an allowlisted host is an exfiltration
+  channel, which is the property the two-container split exists to prevent.
+
+## [0.2.0] - 2026-07-25
+
+### Added
+- `sandbox-fetch` MCP server: `fetch_url`, over streamable HTTP. Has network
+  egress and no ability to execute anything, the mirror image of the executor.
+- Egress guard (`netguard.py`): scheme check, host allow/deny lists matched on
+  label boundaries, and SSRF rejection of private, loopback, link-local,
+  multicast, reserved, and unspecified addresses — including IPv4-mapped IPv6.
+  Every check re-runs on **each redirect hop**, since each hop is a real
+  request the process makes.
+- Bounded fetching (`fetcher.py`): manual redirect following with a hop limit,
+  a byte cap counted while streaming, HTML-to-text extraction that drops
+  scripts, styles, and site chrome, a per-minute rate limit, and an LRU cache.
+- Pluggable injection review (`injection.py`) against any OpenAI- or
+  Ollama-shaped chat endpoint, supplied by policy rather than hardcoded, and
+  tolerant of models that wrap their JSON verdict in commentary.
+- `AuditLog.preflight()`, run at startup, warning loudly when the configured
+  audit path is unwritable instead of leaving an empty trail.
+- `user_agent` policy field.
+- 37 further tests (148 total, 30 of them against real containers).
+
+### Changed
+- `make check` now runs every test that needs no container, rather than
+  `tests/unit` only — most of `tests/security` never needed one, and was being
+  skipped by the gate that was supposed to cover it.
+- `make scan-image` scans both images.
+
+### Security
+Findings from building the fetcher, each now covered by a test:
+
+- **The audit trail silently went nowhere.** A bind-mounted audit directory is
+  owned by the host user, which maps to uid 0 inside a rootless container,
+  while the fetcher runs as uid 10003 — so every write failed and fell back to
+  stderr. The records survived, but the file operators would actually read
+  stayed empty. Fixed by documenting `--userns=keep-id:uid=10003,gid=10003`,
+  and by a startup preflight that says so out loud.
+- **Redirect revalidation is per-hop, not final-URL-only.** Checking only the
+  URL a redirect chain ends on would let an intermediate hop hit an internal
+  address, which is a live SSRF regardless of where the chain finishes.
+- **URLs carrying credentials are refused.** `https://allowed.example@evil.example`
+  reads as allowlisted to a human and resolves to the attacker's host.
+- **Size caps are enforced while streaming**, never from `Content-Length`,
+  which the remote server controls and can understate.
+- Unicode hostnames are punycode-normalized before matching, so one name
+  cannot have two spellings that disagree about whether it is allowlisted.
+
+Known, documented in `SECURITY.md` rather than fixed:
+
+- A DNS rebind between the address check and the connection is not prevented;
+  the resolved address is not pinned for the request.
+- Text extraction is generic, so some page furniture survives it.
+
+## [0.1.0] - 2026-07-25
+
+### Added
+- `sandbox-exec` MCP server: `write_file`, `read_file`, `list_files`,
+  `run_script`, `run_command`, `reset_workspace`, over streamable HTTP.
+- Policy layer (`config.py`): YAML, validated with pydantic, mounted
+  read-only. Unknown keys are rejected so a typo cannot silently disable a
+  control, and a missing or malformed policy refuses startup rather than
+  falling back to permissive defaults.
+- Layered runaway containment (`limits.py`): `RLIMIT_CPU` for busy loops,
+  wall-clock timeout with process-group kill for sleeping ones, `RLIMIT_AS`,
+  `RLIMIT_NPROC`, `RLIMIT_FSIZE`, and byte-budgeted output captured through
+  files rather than pipes.
+- Privilege separation: the server runs as container-root and drops to a
+  dedicated uid per call; server code and the audit log are unreadable and
+  unwritable to that uid.
+- Workspace confinement (`workspace.py`): traversal, absolute paths, and
+  symlinks pointing outside the root are rejected; per-workspace byte quota.
+- Transport-agnostic approval (`approval.py`): `deny_all` (default),
+  `file_queue`, `command`, `webhook`. Every provider denies on timeout or
+  error. The executor has no network, so `file_queue` carries decisions over
+  a bind-mounted directory and no transport is baked into this project.
+- JSONL audit trail (`audit.py`), falling back to stderr if its mount is
+  absent rather than dropping records.
+- Adversarial test suite: 80 tests, including 18 that run against a real
+  container and attempt each attack the design claims to stop.
+- `make check` gate chain: ruff (with flake8-bandit rules), mypy --strict,
+  bandit, pip-audit.
+- `SECURITY.md` documenting the threat model and, explicitly, the non-goals.
+
+### Security
+Findings from building the adversarial suite, each now covered by a test:
+
+- **Fork-bomb survivors outlived the call.** A backgrounded bomb exits 0
+  immediately, so nothing cleaned up after it, and its children consumed the
+  exec user's entire `RLIMIT_NPROC` budget until the container restarted —
+  one call could permanently degrade the sandbox. The process group is now
+  swept unconditionally, not only on timeout.
+- **The timeout could not kill anything in-container.** Signalling another
+  uid's processes needs `CAP_KILL`, which was not granted. An infinite loop
+  still died on the CPU rlimit, but a sleeping process silently outlived its
+  timeout. `CAP_KILL` is now required and documented.
+- **`--network=none` is not usable here** and its obvious replacement leaks:
+  it makes the MCP port unreachable, while a plain internal network still
+  resolves DNS, and DNS alone is an exfiltration channel. The documented
+  configuration is an internal network plus `--dns=none`, verified by test.
+- **`PATH` was inherited from the server's environment**, letting the host's
+  `PATH` decide which binaries executed code could reach. It is now fixed.
+
+Known, documented in `SECURITY.md` rather than fixed:
+
+- The language allowlist constrains `run_script` only. With the shell
+  enabled, `run_command` can reach any interpreter in the image.
+- The `python:3.12-slim` base carries 23 HIGH/CRITICAL CVEs with no upstream
+  fix available (mostly `perl-base`); `make scan-image` reports them.
+
+[Unreleased]: https://github.com/leovilhena/sandbox-mcp/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/leovilhena/sandbox-mcp/releases/tag/v0.1.0

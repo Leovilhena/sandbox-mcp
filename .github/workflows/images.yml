@@ -1,0 +1,72 @@
+name: Images
+
+on:
+  push:
+    branches: [main]
+    paths: ["Dockerfile.*", "src/**", "pyproject.toml", ".github/workflows/images.yml"]
+  pull_request:
+    paths: ["Dockerfile.*", "src/**", "pyproject.toml", ".github/workflows/images.yml"]
+  schedule:
+    # Base-image CVEs appear without anything in this repo changing, so the
+    # scan runs on a timer as well as on change.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  hadolint:
+    name: Dockerfile lint
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dockerfile: [Dockerfile.exec, Dockerfile.fetch]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: ${{ matrix.dockerfile }}
+          failure-threshold: warning
+
+  trivy:
+    name: Image CVEs (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: sandbox-exec
+            dockerfile: Dockerfile.exec
+          - image: sandbox-fetch
+            dockerfile: Dockerfile.fetch
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: podman build -f ${{ matrix.dockerfile }} -t ${{ matrix.image }}:ci .
+
+      - name: Export for scanning
+        run: podman save -o /tmp/${{ matrix.image }}.tar ${{ matrix.image }}:ci
+
+      # Reported, not enforced. The base image currently carries HIGH/CRITICAL
+      # CVEs with no fixed version available upstream; failing the build on
+      # findings nobody can act on trains people to ignore the scanner. See
+      # SECURITY.md, which states this rather than hiding it.
+      - name: Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          input: /tmp/${{ matrix.image }}.tar
+          severity: HIGH,CRITICAL
+          scanners: vuln
+          format: sarif
+          output: trivy-${{ matrix.image }}.sarif
+          exit-code: "0"
+
+      - name: Upload to code scanning
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-${{ matrix.image }}.sarif
+          category: trivy-${{ matrix.image }}

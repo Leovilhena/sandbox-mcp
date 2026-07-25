@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, types, unit tests (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install
+        run: pip install -e '.[dev]'
+
+      - name: Lint (ruff, includes flake8-bandit rules)
+        run: |
+          ruff check src tests contrib
+          ruff format --check src tests contrib
+
+      - name: Types (mypy --strict)
+        run: mypy
+
+      - name: Static security analysis (bandit)
+        run: bandit -q -c pyproject.toml -r src
+
+      - name: Tests that need no container
+        run: pytest -m "not container"
+
+  container:
+    name: Adversarial container suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e '.[dev]'
+
+      # The point of this job. Static analysis cannot tell whether DNS really
+      # fails inside the sandbox, whether a fork bomb is really contained, or
+      # whether the timeout can actually kill anything -- every one of those
+      # was a real bug found by running it, not by reading it.
+      - name: Adversarial suite against real containers
+        run: pytest tests/security -m container
+        env:
+          CONTAINER_ENGINE: podman
+
+  dependencies:
+    name: Dependency CVEs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e '.[dev]'
+
+      - name: pip-audit
+        run: pip-audit --skip-editable --progress-spinner=off
