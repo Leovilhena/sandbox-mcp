@@ -8,6 +8,7 @@ visibility rather than silently dropping the record.
 from __future__ import annotations
 
 import json
+import stat
 import sys
 import threading
 from datetime import UTC, datetime
@@ -29,6 +30,7 @@ class Event(StrEnum):
     APPROVAL_GRANTED = "approval_granted"
     APPROVAL_DENIED = "approval_denied"
     WORKSPACE_RESET = "workspace_reset"
+    WORKSPACE_WRITE = "workspace_write"
     SKILL_SAVED = "skill_saved"
     ERROR = "error"
 
@@ -48,7 +50,10 @@ class AuditLog:
         is easy to not notice for weeks -- the usual cause is a uid mismatch
         between the container user and a bind-mounted host directory.
         """
-        if self._path is None or self._writable():
+        if self._path is None:
+            return True
+        self._warn_if_world_readable()
+        if self._writable():
             return True
         print(
             f"[audit] WARNING: {self._path} is not writable; falling back to stderr. "
@@ -69,6 +74,26 @@ class AuditLog:
             if self._path is not None and self._append(line):
                 return
             print(f"[audit] {line}", file=sys.stderr, flush=True)
+
+    def _warn_if_world_readable(self) -> None:
+        """The mode is the control, and nothing else checks it.
+
+        The log is unwritable to the exec user by ownership, but a
+        group/other-readable parent directory lets executed code read what has
+        run. The README quick-start used to create this with a default umask.
+        """
+        parent = self._path.parent  # type: ignore[union-attr]
+        try:
+            mode = parent.stat().st_mode
+        except OSError:
+            return
+        if mode & 0o077:
+            print(
+                f"[audit] WARNING: {parent} is mode {stat.S_IMODE(mode):04o}; executed code may be "
+                "able to read the audit trail. Use mode 700.",
+                file=sys.stderr,
+                flush=True,
+            )
 
     def _writable(self) -> bool:
         # Opened for append and closed without writing, so the check leaves no

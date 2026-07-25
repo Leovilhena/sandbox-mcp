@@ -83,7 +83,7 @@ class InjectionReviewer:
         body = {
             "model": self._policy.model,
             "stream": False,
-            "keep_alive": "30m",
+            "keep_alive": self._policy.keep_alive,
             "messages": [
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {"role": "user", "content": text[: self._policy.max_review_chars]},

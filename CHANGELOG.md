@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-07-25
+
+From a second independent review (Opus), after the Fable security audit. Its
+sharpest findings were about *seams* — two policy fields that did not know
+about each other, and a function that could not work in its own documented
+deployment.
+
+### Security
+- **The injection reviewer only saw the first 8 KB of a 20 KB page.**
+  `limits.max_text_chars` and `injection_review.max_review_chars` were
+  independent numbers, and the shipped example set them to 20000 and 8000 — so
+  12,000 characters per page reached the caller unreviewed while the tool still
+  reported the content as screened. Now cross-validated at load, and the
+  example policy ships 8000/8000.
+- **`SECURITY.md` now discloses two gaps it previously did not:** the MCP
+  transport is unauthenticated (and the images default to `HOST=0.0.0.0`, so
+  loopback binding is doing real work), and there is no concept of a principal
+  anywhere — workspace, cache, rate limiter, and approval queue are all global,
+  so these servers must not be exposed to more than one caller.
+- `AuditLog.preflight()` now warns when the audit directory is group- or
+  world-readable, and both README quick-starts use `mkdir -m 700`.
+
+### Fixed
+- **`workspace reset` could not work in any documented deployment.** It called
+  `rmtree` on the workspace root, which is a tmpfs *mountpoint*, so it deleted
+  the contents and then failed with `EBUSY` — leaving the caller told it had
+  failed and no audit record written. It now clears contents rather than the
+  root.
+- `workspace write` is audited. A script assembled there and run via the shell
+  previously left only the invocation in the trail, not what was executed.
+- `APPROVAL_REQUESTED` and `APPROVAL_DENIED` were declared and never emitted,
+  so any alerting built on them would have been silent forever.
+
+### Added
+- `injection_review.keep_alive` (default `30m`). On a machine where the chat
+  model already fills the card, a long window means one web fetch evicts the
+  chat model for that entire time.
+
 ## [0.6.0] - 2026-07-25
 
 ### Changed
@@ -260,7 +298,8 @@ Known, documented in `SECURITY.md` rather than fixed:
 - The `python:3.12-slim` base carries 23 HIGH/CRITICAL CVEs with no upstream
   fix available (mostly `perl-base`); `make scan-image` reports them.
 
-[Unreleased]: https://github.com/leovilhena/sandbox-mcp/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/leovilhena/sandbox-mcp/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.3.0...v0.4.0

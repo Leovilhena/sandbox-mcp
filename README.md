@@ -57,8 +57,10 @@ review:
 non-goals matter as much: a sandbox that oversells itself is worse than one
 that tells you where it stops.
 
-> **Status:** 0.4.0, early development but in daily use. Both servers, the
-> approval broker, and the adversarial suite are complete. See
+> **Status:** 0.6.0, early development but in daily use. Both servers, the
+> approval broker, and the adversarial suite are complete, and an independent
+> security audit has been run and acted on
+> ([AUDIT-fable5-2026-07-25.md](AUDIT-fable5-2026-07-25.md)). See
 > [CHANGELOG.md](CHANGELOG.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Quick start: `sandbox-exec`
@@ -66,7 +68,7 @@ that tells you where it stops.
 ```bash
 podman build -f Dockerfile.exec -t sandbox-exec:dev .
 cp policies/exec.example.yaml ./exec.yaml
-mkdir -p audit approvals
+mkdir -p -m 700 audit approvals
 
 # An *internal* network, not --network=none: the server still has to be
 # reachable on its MCP port. See "Networking" below -- this combination is
@@ -123,7 +125,7 @@ anything, needs no capabilities at all, and runs unprivileged from PID 1.
 ```bash
 podman build -f Dockerfile.fetch -t sandbox-fetch:dev .
 cp policies/fetch.example.yaml ./fetch.yaml
-mkdir -p audit
+mkdir -p -m 700 audit
 
 podman run --rm \
   --read-only \
@@ -146,9 +148,19 @@ empty. The server warns about this at startup.
 
 ## Tools
 
-**`sandbox-exec`** — `write_file`, `read_file`, `list_files`,
-`run_script(language, source)`, `run_command(command)` (only if
-`shell.enabled`), `reset_workspace`, and the skills tools below when enabled.
+**`sandbox-exec`** — four tools:
+
+| tool | what |
+|---|---|
+| `workspace(action, path, content)` | `read`, `write`, `list`, `reset` |
+| `run_script(language, source)` | run source in an allowlisted language |
+| `run_command(command)` | shell, only if `shell.enabled` |
+| `skill(action, path, content)` | `list`, `read`, and `save` when writable |
+
+Nouns with an action argument, not seven verbs: `list_files` used to be matched
+against the ordinary word "List" in an unrelated question, and the agent
+answered about the sandbox instead. Schemas also cost ~1.8 KB each in every
+prompt.
 
 Command output is capped at `limits.max_output_bytes` (default **8000**) and
 lands directly in the caller's context, so it is the most expensive thing this
@@ -258,7 +270,7 @@ skills:
   max_mb: 16
 ```
 
-Adds `list_skills` and `read_skill`, plus `save_skill` only when `writable`.
+Adds the `skill` tool: `list` and `read` always, `save` only when `writable`.
 
 `writable` defaults to **false** deliberately. A persistent, writable store of
 executable code is somewhere a prompt injection can leave something behind for

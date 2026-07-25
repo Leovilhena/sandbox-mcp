@@ -180,3 +180,32 @@ class TestExtractorSelection:
         pytest.importorskip("trafilatura")
         text = extract_text("<html><body>bare</body></html>", "text/html", "trafilatura")
         assert text.strip()
+
+
+class TestReviewWindowCoversReturnedText:
+    """Two policy numbers that must agree. Text past the review window reaches
+    the caller unreviewed while the tool still says content was screened."""
+
+    def test_review_window_smaller_than_returned_text_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="would reach the caller unreviewed"):
+            FetchPolicy.model_validate(
+                {
+                    "allow": ALLOW,
+                    "limits": {"max_text_chars": 20000},
+                    "injection_review": {"enabled": True, "max_review_chars": 8000},
+                }
+            )
+
+    def test_equal_windows_are_accepted(self) -> None:
+        p = FetchPolicy.model_validate(
+            {
+                "allow": ALLOW,
+                "limits": {"max_text_chars": 8000},
+                "injection_review": {"enabled": True, "max_review_chars": 8000},
+            }
+        )
+        assert p.limits.max_text_chars == 8000
+
+    def test_the_check_only_applies_when_review_is_enabled(self) -> None:
+        p = FetchPolicy.model_validate({"allow": ALLOW, "limits": {"max_text_chars": 20000}})
+        assert p.limits.max_text_chars == 20000

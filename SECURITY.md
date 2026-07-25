@@ -126,6 +126,21 @@ Stating these plainly matters more than the list above.
   from cache without re-review until it is evicted or the process restarts.
   Verdicts from an unreachable reviewer are never cached, so an outage does
   not withhold a page for the life of the process.
+- **Multi-tenancy. These servers assume a single trusted caller.** There is no
+  concept of a principal anywhere: the workspace, the fetch cache, the rate
+  limiter, and the approval queue are all global. With two callers, one user's
+  files are readable *and executable* by the other, one user's rate limit
+  starves everyone, and an approval request carries no indication of who asked
+  for it. Do not expose these servers to more than one person without adding
+  per-principal isolation first.
+- **The transport is unauthenticated.** The MCP endpoint has no token, no
+  client certificate, and no caller allowlist, and the images default to
+  `HOST=0.0.0.0`. Anything that can reach the port gets the full tool surface,
+  which for the executor means arbitrary code execution under the policy.
+  Binding to loopback (`-p 127.0.0.1:8801:8801`) is doing real work in the
+  documented deployment; a published port on any other interface exposes an
+  unauthenticated executor. This also means executed code can reach the
+  server's own port over the container's loopback.
 - **Denial of service against the sandbox itself.** Resource limits protect
   the *host*. A caller can still exhaust the sandbox's own budget and cause
   its own requests to fail.

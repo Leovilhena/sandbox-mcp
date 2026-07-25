@@ -25,7 +25,9 @@ limits:
   max_bytes: 2000000     # counted while streaming, not read from Content-Length
   rate_per_minute: 30
   max_redirects: 5       # every hop is re-checked against allow/deny and SSRF
-  max_text_chars: 20000
+  # Must not exceed injection_review.max_review_chars, or the tail of every
+  # page reaches the caller unreviewed. Enforced at load.
+  max_text_chars: 8000
 
 # Prefer a site's JSON API over scraping its HTML, where one exists. Scraped
 # pages carry navigation and boilerplate that waste the caller's character
@@ -56,6 +58,10 @@ injection_review:
   model: gemma3-8k
   timeout_seconds: 60
   max_review_chars: 8000
+  # How long Ollama holds the reviewer in VRAM after a call. On a machine where
+  # the chat model already fills the card, a long window means one fetch evicts
+  # the chat model for that entire time.
+  keep_alive: "1m"
   # An unreachable reviewer means unreviewed content. Flag it rather than
   # passing it through unscreened.
   fail_closed: true

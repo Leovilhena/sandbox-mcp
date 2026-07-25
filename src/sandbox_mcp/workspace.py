@@ -107,6 +107,15 @@ class Workspace:
         return sorted(found)
 
     def reset(self) -> None:
-        if self._root.exists():
-            shutil.rmtree(self._root)
+        """Clear the contents, not the root.
+
+        The workspace root is a tmpfs mountpoint in every documented
+        deployment, so removing it fails with EBUSY -- which left the files
+        deleted, the caller told it had failed, and no audit record written.
+        """
         self.ensure()
+        for child in self._root.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink(missing_ok=True)

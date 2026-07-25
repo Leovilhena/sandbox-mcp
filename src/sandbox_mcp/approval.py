@@ -21,6 +21,7 @@ from typing import Any, Final
 
 import httpx
 
+from sandbox_mcp.audit import AuditLog, Event
 from sandbox_mcp.config import ApprovalPolicy, ApprovalProviderName
 
 _POLL_INTERVAL_SECONDS: Final = 0.25
@@ -189,10 +190,12 @@ def build_provider(policy: ApprovalPolicy) -> ApprovalProvider:
 class ApprovalGate:
     """Applies approval.required_for, so callers never decide what needs a gate."""
 
-    def __init__(self, policy: ApprovalPolicy) -> None:
+    def __init__(self, policy: ApprovalPolicy, audit: AuditLog | None = None) -> None:
         self._policy = policy
         self._provider = build_provider(policy)
         self._auto = AutoApprove()
+        # Optional so the gate stays unit-testable without an audit log.
+        self._audit = audit
 
     def requires_approval(self, tool: str) -> bool:
         return tool in self._policy.required_for
@@ -200,4 +203,9 @@ class ApprovalGate:
     async def check(self, req: ApprovalRequest) -> Decision:
         if not self.requires_approval(req.tool):
             return await self._auto.request(req, self._policy.timeout_seconds)
-        return await self._provider.request(req, self._policy.timeout_seconds)
+        if self._audit is not None:
+            self._audit.write(Event.APPROVAL_REQUESTED, tool=req.tool, detail=req.detail)
+        decision = await self._provider.request(req, self._policy.timeout_seconds)
+        if self._audit is not None and not decision.approved:
+            self._audit.write(Event.APPROVAL_DENIED, tool=req.tool, reason=decision.reason)
+        return decision

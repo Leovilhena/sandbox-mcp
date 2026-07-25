@@ -156,6 +156,10 @@ class InjectionReview(_Strict):
     model: str = "gemma3-8k"
     timeout_seconds: Annotated[int, Field(ge=1, le=600)] = 60
     max_review_chars: Annotated[int, Field(ge=256, le=100_000)] = 8_000
+    # How long Ollama keeps the reviewer resident after a call. On a machine
+    # where the chat model already fills most of the card, a long keep_alive
+    # means one web fetch evicts the chat model for that entire window.
+    keep_alive: str = "30m"
     fail_closed: bool = True
 
     def resolve_endpoint(self, env: dict[str, str] | None = None) -> str | None:
@@ -224,6 +228,22 @@ class FetchPolicy(_Strict):
     user_agent: Annotated[str, Field(min_length=1, max_length=256)] = (
         "sandbox-mcp/0.2 (+https://github.com/leovilhena/sandbox-mcp)"
     )
+
+    @model_validator(mode="after")
+    def _review_covers_returned_text(self) -> Self:
+        # Two independent numbers that must agree: text past the review window
+        # reaches the caller unreviewed while the tool still claims the content
+        # was screened. The shipped example once returned 20k chars and reviewed
+        # only the first 8k.
+        review = self.injection_review
+        if review.enabled and review.max_review_chars < self.limits.max_text_chars:
+            msg = (
+                f"injection_review.max_review_chars ({review.max_review_chars}) is smaller than "
+                f"limits.max_text_chars ({self.limits.max_text_chars}): content past the review "
+                "window would reach the caller unreviewed. Raise one or lower the other."
+            )
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _allowlist_required(self) -> Self:

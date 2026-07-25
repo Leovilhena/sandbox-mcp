@@ -98,6 +98,10 @@ def _workspace_action(deps: _Deps, action: str, path: str, content: str) -> str:
         deps.workspace.ensure()
         if verb == "write":
             target = deps.workspace.write(path, content)
+            # Audited because a script assembled here and run via the shell
+            # would otherwise leave only the invocation in the trail, not what
+            # was actually executed.
+            deps.audit.write(Event.WORKSPACE_WRITE, path=path, bytes=len(content))
             return f"Wrote {len(content)} chars to {target.relative_to(deps.workspace.root)}"
         if verb == "list":
             entries = deps.workspace.listing()
@@ -160,7 +164,7 @@ def build_server(policy: ExecPolicy, audit: AuditLog) -> FastMCP:
         # No owner: the skills mount may be read-only, and chowning it is not
         # this server's business either way.
         skills=Workspace(skills.path, skills.max_mb * 1024 * 1024) if skills.enabled else None,
-        gate=ApprovalGate(policy.approval),
+        gate=ApprovalGate(policy.approval, audit),
         audit=audit,
     )
     app = build_app("sandbox-exec")

@@ -80,3 +80,21 @@ class TestBasicOperations:
     def test_read_is_length_capped(self, ws: Workspace) -> None:
         ws.write("x.txt", "abcdefghij")
         assert ws.read("x.txt", 4) == "abcd"
+
+
+def test_reset_clears_contents_without_removing_the_root(tmp_path: Path) -> None:
+    """The root is a tmpfs mountpoint in every documented deployment, so
+    rmtree on it fails with EBUSY -- which left files deleted, the caller told
+    it failed, and no audit record written."""
+    ws = Workspace(tmp_path, 1024 * 1024)
+    ws.ensure()
+    ws.write("a.txt", "one")
+    ws.write("sub/b.txt", "two")
+    root_stat_before = tmp_path.stat().st_ino
+
+    ws.reset()
+
+    assert ws.listing() == []
+    assert tmp_path.exists()
+    # Same inode: the mountpoint itself was never removed and recreated.
+    assert tmp_path.stat().st_ino == root_stat_before
