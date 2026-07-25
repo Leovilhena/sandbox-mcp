@@ -1,0 +1,117 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sandbox-mcp"
+description = "Policy-driven containerized MCP servers for risky capabilities: sandboxed execution and allowlisted fetching."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dynamic = ["version"]
+keywords = ["mcp", "sandbox", "security", "llm", "agent"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Security",
+]
+dependencies = [
+  "mcp>=1.2",
+  "pydantic>=2.6",
+  "PyYAML>=6.0",
+  "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.23",
+  "pytest-cov>=5.0",
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "bandit>=1.7",
+  "pip-audit>=2.7",
+  "types-PyYAML>=6.0",
+]
+
+[project.scripts]
+sandbox-exec-server = "sandbox_mcp.servers.exec_server:main"
+sandbox-fetch-server = "sandbox_mcp.servers.fetch_server:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "sandbox_mcp.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+  "E", "F", "W",      # pycodestyle / pyflakes
+  "I",                # import sorting
+  "N",                # naming
+  "UP",               # pyupgrade
+  "S",                # flake8-bandit (security)
+  "B",                # bugbear
+  "A",                # builtin shadowing
+  "C4",               # comprehensions
+  "PT",               # pytest style
+  "RET",              # return simplification
+  "SIM",              # simplification
+  "ARG",              # unused arguments
+  "PTH",              # prefer pathlib
+  "PL",               # pylint subset
+  "RUF",
+]
+ignore = [
+  "PLR0913",  # many args is fine for policy-driven constructors
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The review prompt is one long string per paragraph. Wrapping it to satisfy
+# E501 would insert newlines the model actually sees, and this prompt's exact
+# wording is load-bearing (see the comment above it).
+"src/sandbox_mcp/injection.py" = ["E501"]
+# Tests deliberately assert, spawn subprocesses, and use hostile sample paths;
+# the security suite must be able to construct exactly the input being defended
+# against, including /tmp and /etc targets (S108, S607).
+"tests/**" = ["S101", "S108", "S603", "S607", "PLR2004"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+disallow_any_unimported = true
+mypy_path = "src"
+packages = ["sandbox_mcp"]
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+markers = [
+  "container: requires a built sandbox image and a working podman",
+]
+addopts = "-q --strict-markers"
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]
+# B404 (subprocess import) is inherent: running subprocesses under confinement
+# is this project's purpose. The risk it points at is handled at the call site,
+# where argv is policy-built and never shell-interpolated -- see limits.py.
+# Every other finding is justified inline with `# nosec` and a reason.
+skips = ["B404"]
+
+[tool.coverage.run]
+source = ["sandbox_mcp"]
+branch = true

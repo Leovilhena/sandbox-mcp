@@ -1,0 +1,28 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Local policy files may encode a specific deployment; only examples are tracked.
+policies/*.yaml
+!policies/*.example.yaml
+
+# Runtime state that must never be committed: real audit trails, real approval
+# decisions, and whatever a sandbox run happened to write.
+audit/
+approvals/
+workspace/
+skills/
+*.jsonl
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
