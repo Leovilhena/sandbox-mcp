@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-07-25
+
+### Changed
+- **BREAKING — the executor's tool surface went from 8 tools to 4.**
+  `write_file`/`read_file`/`list_files`/`reset_workspace` are now
+  `workspace(action, path, content)`, and `list_skills`/`read_skill`/
+  `save_skill` are now `skill(action, path, content)`.
+
+  Two reasons, both measured. Each schema costs ~1.8 KB in every prompt, and
+  on a small local model the prompt budget is the binding constraint. More
+  pointedly, the *names* were causing harm: asked to "**List** all 12 months of
+  the year", the model called `list_files` and answered about the sandbox
+  instead. Nouns with an explicit action do not collide with ordinary English.
+
+### Added
+- **Optional `trafilatura` extractor**, selected by `extractor:` in fetch
+  policy (`builtin` remains the default). The builtin stdlib stripper drops
+  scripts, styles and site chrome but leaves page furniture; trafilatura is a
+  real content extractor. It is a heavyweight dependency (pulls lxml), so it
+  is an opt-in extra rather than a base requirement, and a policy naming it
+  when it is not installed **fails at startup** rather than on first fetch.
+  It falls back to the builtin extractor rather than returning nothing, since
+  an empty result is indistinguishable from a genuinely empty page.
+
 ## [0.5.0] - 2026-07-25
 
 Everything here comes from an independent audit by a different model
@@ -236,7 +260,8 @@ Known, documented in `SECURITY.md` rather than fixed:
 - The `python:3.12-slim` base carries 23 HIGH/CRITICAL CVEs with no upstream
   fix available (mostly `perl-base`); `make scan-image` reports them.
 
-[Unreleased]: https://github.com/leovilhena/sandbox-mcp/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/leovilhena/sandbox-mcp/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.2.0...v0.3.0

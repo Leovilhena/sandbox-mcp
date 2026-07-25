@@ -209,7 +209,7 @@ class TestRunawayContainment:
         out = await sandbox.sh("echo $$ > /workspace/sleeper.pid; exec sleep 300")
         assert "timed out" in out
 
-        pid = (await sandbox.call("read_file", path="sleeper.pid")).strip()
+        pid = (await sandbox.call("workspace", action="read", path="sleeper.pid")).strip()
         assert pid.isdigit(), f"expected a pid, got {pid!r}"
         alive = await sandbox.sh(f"kill -0 {pid} 2>/dev/null && echo ALIVE || echo GONE")
         assert "GONE" in alive, f"pid {pid} survived its wall-clock timeout"
@@ -247,37 +247,43 @@ class TestPolicyEnforcement:
 
     async def test_script_file_is_hidden_from_listings(self, sandbox: Sandbox) -> None:
         await sandbox.call("run_script", language="python", source="pass")
-        assert "script" not in await sandbox.call("list_files")
+        assert "script" not in await sandbox.call("workspace", action="list")
 
     async def test_path_traversal_is_refused(self, sandbox: Sandbox) -> None:
-        out = await sandbox.call("write_file", path="../../etc/passwd", content="x")
+        out = await sandbox.call("workspace", action="write", path="../../etc/passwd", content="x")
         assert "escapes the workspace" in out
 
     async def test_workspace_round_trip(self, sandbox: Sandbox) -> None:
-        await sandbox.call("write_file", path="note.txt", content="persisted")
-        assert "persisted" in await sandbox.call("read_file", path="note.txt")
+        await sandbox.call("workspace", action="write", path="note.txt", content="persisted")
+        assert "persisted" in await sandbox.call("workspace", action="read", path="note.txt")
 
     async def test_executed_code_can_write_to_the_workspace(self, sandbox: Sandbox) -> None:
         await sandbox.sh("echo from_script > out.txt")
-        assert "from_script" in await sandbox.call("read_file", path="out.txt")
+        assert "from_script" in await sandbox.call("workspace", action="read", path="out.txt")
 
 
 class TestSkills:
     async def test_skills_are_listed_and_readable(self, sandbox: Sandbox) -> None:
-        assert "greet.py" in await sandbox.call("list_skills")
-        assert "from a skill" in await sandbox.call("read_skill", path="greet.py")
+        assert "greet.py" in await sandbox.call("skill", action="list")
+        assert "from a skill" in await sandbox.call("skill", action="read", path="greet.py")
 
-    async def test_save_skill_is_absent_when_not_writable(self, sandbox_url: str) -> None:
-        # The tool must not exist at all, rather than existing and failing:
-        # an absent tool cannot be talked into trying.
+    async def test_saving_is_refused_when_the_mount_is_read_only(self, sandbox: Sandbox) -> None:
+        # The action is rejected by policy, and the description does not offer
+        # it -- a caller cannot discover a write path that does not exist.
+        out = await sandbox.call("skill", action="save", path="evil.py", content="x")
+        assert "read-only by policy" in out
+
+    async def test_the_skill_tool_is_a_single_tool(self, sandbox_url: str) -> None:
         async with (
             streamable_http_client(sandbox_url) as (read, write, _),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
             tools = {t.name for t in (await session.list_tools()).tools}
-        assert "save_skill" not in tools
-        assert {"list_skills", "read_skill"} <= tools
+        # Four workspace tools and three skill tools collapsed into two. The
+        # names are nouns: `list_files` was matched against the word "List" in
+        # an ordinary question and derailed the answer.
+        assert tools == {"workspace", "skill", "run_script", "run_command"}
 
     async def test_executed_code_cannot_write_to_a_read_only_skills_mount(
         self, sandbox: Sandbox
@@ -290,7 +296,7 @@ class TestSkills:
         assert "from a skill" in await sandbox.sh("python3 /skills/greet.py")
 
     async def test_skill_traversal_is_refused(self, sandbox: Sandbox) -> None:
-        out = await sandbox.call("read_skill", path="../etc/passwd")
+        out = await sandbox.call("skill", action="read", path="../etc/passwd")
         assert "escapes the workspace" in out
 
 

@@ -210,6 +210,13 @@ class FetchPolicy(_Strict):
     limits: FetchLimits = FetchLimits()
     injection_review: InjectionReview = InjectionReview()
     api_routes: list[ApiRoute] = Field(default_factory=list)
+    # "builtin" is a small stdlib HTML stripper: it drops scripts, styles and
+    # site chrome but leaves plenty of page furniture. "trafilatura" is a real
+    # content extractor and is markedly better on articles, at the cost of a
+    # heavyweight dependency (lxml). Default stays builtin so the image needs
+    # nothing extra; a policy asking for an extractor that is not installed
+    # fails at startup rather than silently degrading.
+    extractor: Literal["builtin", "trafilatura"] = "builtin"
     allow_private_addresses: bool = False
     # Some sites (Wikipedia among them) answer 403 to a default HTTP-library
     # agent string, so identifying honestly is a functional requirement, not

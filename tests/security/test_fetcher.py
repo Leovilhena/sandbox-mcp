@@ -143,3 +143,40 @@ def test_rate_limiter_blocks_past_the_window() -> None:
     assert limiter.allow(now=1000.0)
     assert not limiter.allow(now=1000.0)
     assert limiter.allow(now=1061.0)  # next window
+
+
+class TestExtractorSelection:
+    """The extractor is policy-selected, and a policy naming one that is not
+    installed must fail at startup rather than on the first fetch."""
+
+    HTML = (
+        "<html><body><nav>Home About Contact</nav>"
+        "<article><p>The actual article body, which is what a caller wants.</p>"
+        "<p>A second paragraph of real content worth keeping.</p></article>"
+        "<footer>Copyright notice</footer></body></html>"
+    )
+
+    def test_builtin_is_the_default(self) -> None:
+        assert policy().extractor == "builtin"
+
+    def test_unknown_extractor_is_rejected_at_load(self) -> None:
+        with pytest.raises(ValueError, match="extractor"):
+            FetchPolicy.model_validate({"allow": ALLOW, "extractor": "magic"})
+
+    def test_builtin_keeps_the_body(self) -> None:
+        text = extract_text(self.HTML, "text/html", "builtin")
+        assert "actual article body" in text
+
+    def test_trafilatura_drops_more_chrome_than_builtin(self) -> None:
+        pytest.importorskip("trafilatura")
+        smart = extract_text(self.HTML, "text/html", "trafilatura")
+        assert "actual article body" in smart
+        assert "second paragraph" in smart
+        assert "Copyright notice" not in smart
+
+    def test_trafilatura_falls_back_rather_than_returning_nothing(self) -> None:
+        # trafilatura returns None on pages it cannot parse; an empty string
+        # would be indistinguishable from a genuinely empty page.
+        pytest.importorskip("trafilatura")
+        text = extract_text("<html><body>bare</body></html>", "text/html", "trafilatura")
+        assert text.strip()

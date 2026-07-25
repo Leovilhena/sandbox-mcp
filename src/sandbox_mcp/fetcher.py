@@ -97,13 +97,30 @@ class _TextExtractor(HTMLParser):
         return "\n".join(stripped for line in lines if (stripped := " ".join(line.split())))
 
 
-def extract_text(body: str, content_type: str) -> str:
-    if "html" not in content_type.lower():
-        return body.strip()
+def _builtin_extract(body: str) -> str:
     parser = _TextExtractor()
     parser.feed(body)
     parser.close()
     return parser.text()
+
+
+def _trafilatura_extract(body: str) -> str:
+    import trafilatura  # noqa: PLC0415 - optional dependency, imported only when policy asks
+
+    # favour_recall: this feeds a security reviewer and then a model. Silently
+    # dropping a paragraph is worse here than keeping one boilerplate line.
+    extracted = trafilatura.extract(body, favor_recall=True, include_comments=False)
+    # Falling back rather than returning nothing: trafilatura returns None on
+    # pages it cannot parse, and an empty result would look like an empty page.
+    return (extracted or "").strip() or _builtin_extract(body)
+
+
+def extract_text(body: str, content_type: str, extractor: str = "builtin") -> str:
+    if "html" not in content_type.lower():
+        return body.strip()
+    if extractor == "trafilatura":
+        return _trafilatura_extract(body)
+    return _builtin_extract(body)
 
 
 class Fetcher:
@@ -201,7 +218,7 @@ class Fetcher:
         finally:
             await response.aclose()
         content_type = response.headers.get("content-type", "")
-        text = extract_text(body, content_type)
+        text = extract_text(body, content_type, self._policy.extractor)
         if not text:
             msg = "response contained no readable text"
             raise FetchError(msg)

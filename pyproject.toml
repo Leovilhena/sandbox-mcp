@@ -26,6 +26,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Optional: a real content extractor, markedly better than the builtin stdlib
+# stripper on articles. Heavyweight (pulls lxml), so it is opt-in and the
+# fetch image does not carry it unless you build with this extra.
+trafilatura = ["trafilatura>=2.0"]
 dev = [
   "pytest>=8.0",
   "pytest-asyncio>=0.23",

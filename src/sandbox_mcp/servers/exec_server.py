@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 from mcp.server.fastmcp import FastMCP
 
@@ -76,52 +77,75 @@ async def _gated_run(deps: _Deps, tool: str, summary: str, detail: str, argv: li
     return _format(result)
 
 
+_WORKSPACE_ACTIONS: Final = ("read", "write", "list", "reset")
+
+
+def _workspace_action(deps: _Deps, action: str, path: str, content: str) -> str:
+    """One tool with a mode instead of four tools.
+
+    Four separate schemas cost ~1.8 KB each in every prompt, and the names were
+    active harm: `list_files` was matched against the ordinary word "List" in
+    "List all 12 months of the year", so the model answered about the sandbox
+    instead of the question. A single noun-named tool with an explicit action
+    removes both the bulk and the collision.
+    """
+    verb = action.strip().lower()
+    if verb not in _WORKSPACE_ACTIONS:
+        return f"Error: unknown action {action!r}. Use one of: {', '.join(_WORKSPACE_ACTIONS)}"
+    try:
+        if verb == "read":
+            return deps.workspace.read(path, deps.policy.limits.max_output_bytes)
+        deps.workspace.ensure()
+        if verb == "write":
+            target = deps.workspace.write(path, content)
+            return f"Wrote {len(content)} chars to {target.relative_to(deps.workspace.root)}"
+        if verb == "list":
+            entries = deps.workspace.listing()
+            return "\n".join(entries) if entries else "(workspace is empty)"
+        deps.workspace.reset()
+    except (WorkspaceError, OSError) as exc:
+        return f"Error: {exc}"
+    deps.audit.write(Event.WORKSPACE_RESET)
+    return "Workspace cleared."
+
+
 def _add_skill_tools(
     app: FastMCP, deps: _Deps, skills: Workspace, mount: Path, *, writable: bool
 ) -> None:
-    """Durable, reusable scripts. Readable always, writable only on request.
+    """Durable, reusable scripts, behind one tool rather than three.
 
     Nothing here executes: skills are files the caller may choose to run
     through the normal gated tools, so a stored skill never gains a way to
     run itself.
     """
-
-    @app.tool(description=f"List the reusable scripts available under {mount}.")
-    def list_skills() -> str:
-        try:
-            entries = skills.listing()
-        except OSError as exc:
-            return f"Error: {exc}"
-        return "\n".join(entries) if entries else "(no skills available)"
+    actions = "'list', 'read' (needs path)"
+    if writable:
+        actions += ", 'save' (needs path and content)"
 
     @app.tool(
         description=(
-            f"Read a reusable script from {mount}. Run it with run_command or "
-            "run_script; reading it does not execute anything."
+            f"Reusable scripts stored under {mount}. Actions: {actions}. "
+            "Reading a skill does not execute it -- run it with run_script or "
+            "run_command."
         )
     )
-    def read_skill(path: str) -> str:
+    def skill(action: str, path: str = "", content: str = "") -> str:
+        verb = action.strip().lower()
         try:
-            return skills.read(path, deps.policy.limits.max_output_bytes)
+            if verb == "list":
+                entries = skills.listing()
+                return "\n".join(entries) if entries else "(no skills available)"
+            if verb == "read":
+                return skills.read(path, deps.policy.limits.max_output_bytes)
+            if verb == "save":
+                if not writable:
+                    return "Error: the skills mount is read-only by policy."
+                target = skills.write(path, content)
+                deps.audit.write(Event.SKILL_SAVED, path=str(target), bytes=len(content))
+                return f"Saved {len(content)} chars to {target}"
         except (WorkspaceError, OSError) as exc:
             return f"Error: {exc}"
-
-    if not writable:
-        return
-
-    @app.tool(
-        description=(
-            f"Save a reusable script to {mount} so it survives this session. "
-            "Only do this for code that has been verified to work."
-        )
-    )
-    def save_skill(path: str, content: str) -> str:
-        try:
-            target = skills.write(path, content)
-        except (WorkspaceError, OSError) as exc:
-            return f"Error: {exc}"
-        deps.audit.write(Event.SKILL_SAVED, path=str(target), bytes=len(content))
-        return f"Saved {len(content)} chars to {target}"
+        return f"Error: unknown action {action!r}. Use: {actions}"
 
 
 def build_server(policy: ExecPolicy, audit: AuditLog) -> FastMCP:
@@ -144,39 +168,17 @@ def build_server(policy: ExecPolicy, audit: AuditLog) -> FastMCP:
 
     @app.tool(
         description=(
-            "Write a UTF-8 text file into the sandbox workspace. Paths are relative to the "
-            "workspace root and cannot escape it. The workspace has no network access."
+            "Work with files in the sandbox workspace. Actions: "
+            "'read' (needs path), 'write' (needs path and content), "
+            "'list' (no other argument), 'reset' (delete everything). "
+            "Paths are relative to the workspace root and cannot escape it. "
+            "This touches only the sandbox's own scratch space -- it is not a "
+            "way to answer questions, and 'list' does not list anything except "
+            "files previously written here."
         )
     )
-    def write_file(path: str, content: str) -> str:
-        deps.workspace.ensure()
-        try:
-            target = deps.workspace.write(path, content)
-        except (WorkspaceError, OSError) as exc:
-            return f"Error: {exc}"
-        return f"Wrote {len(content)} chars to {target.relative_to(deps.workspace.root)}"
-
-    @app.tool(description="Read a UTF-8 text file back from the sandbox workspace.")
-    def read_file(path: str) -> str:
-        try:
-            return deps.workspace.read(path, policy.limits.max_output_bytes)
-        except (WorkspaceError, OSError) as exc:
-            return f"Error: {exc}"
-
-    @app.tool(description="List files currently in the sandbox workspace.")
-    def list_files() -> str:
-        deps.workspace.ensure()
-        entries = deps.workspace.listing()
-        return "\n".join(entries) if entries else "(workspace is empty)"
-
-    @app.tool(description="Delete everything in the sandbox workspace.")
-    def reset_workspace() -> str:
-        try:
-            deps.workspace.reset()
-        except OSError as exc:
-            return f"Error: {exc}"
-        deps.audit.write(Event.WORKSPACE_RESET)
-        return "Workspace cleared."
+    def workspace(action: str, path: str = "", content: str = "") -> str:
+        return _workspace_action(deps, action, path, content)
 
     @app.tool(
         description=(

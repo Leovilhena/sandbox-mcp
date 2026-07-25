@@ -47,7 +47,22 @@ async def _reviewed(deps: _Deps, url: str) -> tuple[Document, Verdict]:
     return doc, verdict
 
 
+def _require_extractor(policy: FetchPolicy) -> None:
+    """Fail at startup, not on the first fetch, if the extractor is missing."""
+    if policy.extractor != "trafilatura":
+        return
+    try:
+        import trafilatura  # noqa: PLC0415, F401 - optional dependency, imported only when policy asks
+    except ImportError as exc:
+        msg = (
+            "policy sets extractor: trafilatura, but the package is not installed. "
+            "Install it (pip install 'sandbox-mcp[trafilatura]') or set extractor: builtin."
+        )
+        raise PolicyError(msg) from exc
+
+
 def build_server(policy: FetchPolicy, audit: AuditLog) -> FastMCP:
+    _require_extractor(policy)
     deps = _Deps(
         policy=policy,
         fetcher=Fetcher(policy),
