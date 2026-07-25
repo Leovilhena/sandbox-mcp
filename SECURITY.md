@@ -133,14 +133,15 @@ Stating these plainly matters more than the list above.
   starves everyone, and an approval request carries no indication of who asked
   for it. Do not expose these servers to more than one person without adding
   per-principal isolation first.
-- **The transport is unauthenticated.** The MCP endpoint has no token, no
-  client certificate, and no caller allowlist, and the images default to
-  `HOST=0.0.0.0`. Anything that can reach the port gets the full tool surface,
-  which for the executor means arbitrary code execution under the policy.
-  Binding to loopback (`-p 127.0.0.1:8801:8801`) is doing real work in the
-  documented deployment; a published port on any other interface exposes an
-  unauthenticated executor. This also means executed code can reach the
-  server's own port over the container's loopback.
+- **Transport auth is optional, and off unless you set it.** Set `AUTH_TOKEN`
+  and every request must carry `Authorization: Bearer <token>`, compared in
+  constant time; the server warns loudly at startup when it is unset. Without
+  it, anything that can reach the port gets the full tool surface — for the
+  executor, arbitrary code execution under the policy. Binding to loopback is
+  the only other control, and it is one typo in a port mapping away from being
+  wrong. **Set it before the port leaves loopback.** Note this also closes the
+  path where executed code reaches the server's own port over the container's
+  loopback.
 - **Denial of service against the sandbox itself.** Resource limits protect
   the *host*. A caller can still exhaust the sandbox's own budget and cause
   its own requests to fail.

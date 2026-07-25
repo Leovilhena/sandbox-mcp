@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-07-25
+
+### Added
+- **Optional bearer-token auth on the MCP transport.** Set `AUTH_TOKEN` and
+  every request must carry `Authorization: Bearer <token>`, compared with
+  `secrets.compare_digest`. Unset keeps the previous behaviour and logs a
+  loud startup warning, so no existing deployment breaks.
+
+  This was the one gap `SECURITY.md` did not disclose. Without it, anything
+  that can reach the port gets the full tool surface — for the executor, that
+  is arbitrary code execution under the policy, with loopback binding as the
+  only control. It also closes the path where executed code reaches the
+  server's own MCP port over the container's loopback, and it is what makes
+  running the executor on separate hardware viable.
+
+  Implemented as a plain ASGI wrapper rather than framework middleware: it is
+  the only thing between the network and `run_command`, so it should be
+  readable in one screen. Four container tests cover it, including that a bare
+  token without the `Bearer` scheme is rejected.
+
 ## [0.7.0] - 2026-07-25
 
 From a second independent review (Opus), after the Fable security audit. Its
@@ -298,7 +318,8 @@ Known, documented in `SECURITY.md` rather than fixed:
 - The `python:3.12-slim` base carries 23 HIGH/CRITICAL CVEs with no upstream
   fix available (mostly `perl-base`); `make scan-image` reports them.
 
-[Unreleased]: https://github.com/leovilhena/sandbox-mcp/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/leovilhena/sandbox-mcp/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.4.0...v0.5.0

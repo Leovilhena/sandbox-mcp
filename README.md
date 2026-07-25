@@ -108,6 +108,7 @@ outward:
 | `--network=<internal net>` | No gateway or masquerading, so no route off-host. Published ports still reach the server. |
 | `--dns=none` | An internal network still wires up a resolver, and DNS queries leave the host. Without this, `example.com` resolves — and anything that resolves can carry data out one subdomain at a time. |
 | `--cap-add=CHOWN` | A tmpfs mounted over `/workspace` resets the ownership the image set; the server needs to share the workspace with the exec user's group at startup. It fails loudly if this is missing rather than widening permissions. |
+| `-e AUTH_TOKEN=...` | Requires `Authorization: Bearer <token>` on every request. Optional, and the server warns when unset — but it is the only thing besides loopback binding standing between the network and `run_command`. |
 | `--cap-add=KILL` | The server runs as container-root but executed code runs as another uid, and signalling across uids needs this. **Without it the timeout cannot kill anything and runaway processes survive** — an infinite loop still dies on the CPU rlimit, but a sleeping one does not. |
 
 Everything else is dropped: no `DAC_OVERRIDE` (root cannot bypass file

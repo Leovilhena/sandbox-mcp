@@ -311,3 +311,73 @@ class TestStartupFailsClosed:
         )  # fmt: skip
         assert result.returncode != 0
         assert "cannot read policy" in (result.stderr + result.stdout)
+
+
+class TestTransportAuth:
+    """The only thing between the network and run_command once the port leaves
+    loopback. Tested against a real container, not just the wrapper."""
+
+    TOKEN = "s3cret-test-token"  # noqa: S105 - a test fixture, not a credential
+
+    @staticmethod
+    def _probe(port: int, header: list[str]) -> str:
+        body = json.dumps(
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+             "params": {"protocolVersion": "2026-06-18", "capabilities": {},
+                        "clientInfo": {"name": "t", "version": "1"}}}
+        )  # fmt: skip
+        result = subprocess.run(
+            ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "5", "-X", "POST",
+             f"http://127.0.0.1:{port}/mcp",
+             "-H", "Content-Type: application/json",
+             "-H", "Accept: application/json, text/event-stream",
+             *header, "-d", body],
+            capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        return result.stdout.strip()
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def authed_port(cls, tmp_path_factory: pytest.TempPathFactory) -> Iterator[int]:
+        if ENGINE is None:
+            pytest.skip("no container engine available")
+        workdir = tmp_path_factory.mktemp("authed")
+        (workdir / "exec.yaml").write_text(POLICY, encoding="utf-8")
+        port = _free_port()
+        name = "sandbox-mcp-auth-test"
+        _run("build", "-q", "-f", "Dockerfile.exec", "-t", IMAGE, str(REPO))
+        _run("rm", "-f", name, check=False)
+        _run(
+            "run", "-d", "--name", name,
+            "--read-only", "--cap-drop=ALL",
+            "--cap-add=SETUID", "--cap-add=SETGID", "--cap-add=CHOWN", "--cap-add=KILL",
+            "--security-opt", "no-new-privileges",
+            "--mount", "type=tmpfs,destination=/workspace,tmpfs-size=16m",
+            "--mount", "type=tmpfs,destination=/tmp,tmpfs-size=16m",
+            "-e", f"AUTH_TOKEN={cls.TOKEN}",
+            "-v", f"{workdir / 'exec.yaml'}:/policy/exec.yaml:ro",
+            "-p", f"127.0.0.1:{port}:8801",
+            IMAGE,
+        )  # fmt: skip
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            if cls._probe(port, ["-H", f"Authorization: Bearer {cls.TOKEN}"]) == "200":
+                break
+            time.sleep(0.5)
+        try:
+            yield port
+        finally:
+            _run("rm", "-f", name, check=False)
+
+    def test_correct_token_is_accepted(self, authed_port: int) -> None:
+        assert self._probe(authed_port, ["-H", f"Authorization: Bearer {self.TOKEN}"]) == "200"
+
+    def test_no_token_is_rejected(self, authed_port: int) -> None:
+        assert self._probe(authed_port, []) == "401"
+
+    def test_wrong_token_is_rejected(self, authed_port: int) -> None:
+        assert self._probe(authed_port, ["-H", "Authorization: Bearer wrong"]) == "401"
+
+    def test_token_as_bare_value_is_rejected(self, authed_port: int) -> None:
+        # The scheme is part of the comparison; a bare token must not pass.
+        assert self._probe(authed_port, ["-H", f"Authorization: {self.TOKEN}"]) == "401"
