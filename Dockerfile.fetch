@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim AS build
+
+WORKDIR /build
+COPY pyproject.toml README.md LICENSE ./
+COPY src/ src/
+RUN pip install --no-cache-dir --target=/install .
+
+FROM python:3.12-slim
+
+# Unlike the executor, this server never drops privileges per call because it
+# never runs anything -- so it runs unprivileged from PID 1 and needs no
+# capabilities at all. Run it with --cap-drop=ALL.
+RUN groupadd -r sandboxfetch --gid=10003 \
+    && useradd -r -g sandboxfetch --uid=10003 --home-dir=/nonexistent --shell=/usr/sbin/nologin sandboxfetch
+
+COPY --from=build --chown=root:root --chmod=555 /install /opt/sandbox
+
+ENV PYTHONPATH=/opt/sandbox \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    POLICY_PATH=/policy/fetch.yaml \
+    AUDIT_PATH=/audit/audit.jsonl \
+    HOST=0.0.0.0 \
+    PORT=8802
+
+RUN mkdir -p /audit && chown sandboxfetch:sandboxfetch /audit && chmod 700 /audit
+
+USER sandboxfetch
+EXPOSE 8802
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD python3 -c "import socket,os,sys; s=socket.create_connection(('127.0.0.1',int(os.environ['PORT'])),3); s.close()" || exit 1
+
+ENTRYPOINT ["python3", "-m", "sandbox_mcp.servers.fetch_server"]

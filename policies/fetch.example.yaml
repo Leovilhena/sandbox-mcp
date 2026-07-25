@@ -1,0 +1,63 @@
+# Fetcher policy. Mount this read-only; the container must not be able to
+# rewrite its own rules. Every omitted field falls back to the narrow default.
+
+# A leading "*." matches the bare domain and any subdomain of it, on label
+# boundaries -- "*.wikipedia.org" never matches "notwikipedia.org".
+# There is no wildcard for "everything": an empty allow list is a startup
+# error rather than an implicit allow-all.
+allow:
+  - "*.wikipedia.org"
+  - "docs.python.org"
+
+# Evaluated before allow, so it wins on overlap.
+deny: []
+
+schemes: [https]
+
+limits:
+  timeout_seconds: 15
+  max_bytes: 2000000     # counted while streaming, not read from Content-Length
+  rate_per_minute: 30
+  max_redirects: 5       # every hop is re-checked against allow/deny and SSRF
+  max_text_chars: 20000
+
+# Prefer a site's JSON API over scraping its HTML, where one exists. Scraped
+# pages carry navigation and boilerplate that waste the caller's character
+# budget and read like injected instructions to a reviewer.
+#
+# The rewritten URL is re-checked against allow/deny and the SSRF guard before
+# anything is requested, so a route can narrow what is fetched, never widen it.
+# Values substituted into `url` are percent-encoded, so a title containing
+# "/" or ".." stays inside its path segment.
+api_routes:
+  # en.wikipedia.org/wiki/Alan_Turing -> the REST summary API, which returns
+  # clean prose instead of a page wrapped in menus and infoboxes.
+  - match: "*.wikipedia.org"
+    when_path: "^/wiki/(?P<title>.+)$"
+    url: "https://{host}/api/rest_v1/page/summary/{title}"
+    # Dotted paths into the JSON response, joined in this order. Missing
+    # fields are skipped; if none are present the route is a miss.
+    extract: ["description", "extract"]
+    # fallback = scrape the original page if the API misses. `error` instead
+    # makes the API the only way this host may be read.
+    on_miss: fallback
+
+injection_review:
+  enabled: true
+  # The endpoint is read from this environment variable so no deployment's
+  # address is baked into the image. Set `endpoint:` instead to hardcode one.
+  endpoint_env: OLLAMA_BASE_URL
+  model: gemma3-8k
+  timeout_seconds: 60
+  max_review_chars: 8000
+  # An unreachable reviewer means unreviewed content. Flag it rather than
+  # passing it through unscreened.
+  fail_closed: true
+
+# Identify honestly. This is not only etiquette: several sites (Wikipedia among
+# them) answer 403 to a default HTTP-library agent string. Add contact details.
+user_agent: "sandbox-mcp/0.2 (+https://github.com/leovilhena/sandbox-mcp)"
+
+# Only ever enable this to reach a service on a private network on purpose.
+# It disables the SSRF guard entirely.
+allow_private_addresses: false
