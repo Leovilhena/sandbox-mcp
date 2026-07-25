@@ -169,7 +169,7 @@ on an internal address is a live SSRF no matter where the chain ends.
 |---|---|
 | Scheme | `https` only by default. |
 | Credentials in URL | Always refused: `https://allowed.example@evil.example` reads as allowlisted to a human and connects to the attacker. |
-| Deny list, then allow list | Matched on label boundaries after punycode normalization, so `*.example.com` never matches `notexample.com`. An empty allow list is a startup error, not an implicit allow-all. |
+| Deny list, then allow list | `example.com` matches that host and nothing else; `*.example.com` also matches subdomains. Label boundaries after punycode normalization, so `*.example.com` never matches `notexample.com`. An empty allow list is a startup error, not an implicit allow-all. |
 | Address | Resolved, then rejected if private, loopback, link-local, multicast, reserved, or unspecified — including IPv4-mapped IPv6 like `::ffff:127.0.0.1`. |
 | Size | Counted while streaming, never trusted from `Content-Length`. |
 | Injection review | Optional, and fails closed: an unreachable reviewer withholds the content. |

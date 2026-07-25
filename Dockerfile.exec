@@ -15,7 +15,14 @@ RUN groupadd -r sandboxrun --gid=10002 \
     && useradd -r -g sandboxrun --uid=10002 --home-dir=/nonexistent --shell=/usr/sbin/nologin sandboxrun \
     # The workspace is shared through this group: root writes as owner, the
     # exec user through the group, and neither needs CAP_DAC_OVERRIDE.
-    && usermod -aG sandboxrun root
+    && usermod -aG sandboxrun root \
+    # perl-base carries 8 of this base image's 23 HIGH/CRITICAL CVEs, none with
+    # a fixed version available upstream, and it is also an interpreter the
+    # language allowlist does not gate -- SECURITY.md documents that gap.
+    # Removing it closes both at once. Nothing in this image needs it; the
+    # build fails loudly below if that ever stops being true.
+    && dpkg --purge --force-depends --force-remove-essential perl-base \
+    && ! command -v perl
 
 COPY --from=build --chown=root:root --chmod=500 /install /opt/sandbox
 

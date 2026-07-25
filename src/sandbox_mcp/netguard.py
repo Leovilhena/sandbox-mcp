@@ -51,13 +51,22 @@ def normalize_host(host: str) -> str:
 def host_matches(host: str, pattern: str) -> bool:
     """Match a host against one allowlist/denylist pattern.
 
-    A leading ``*.`` matches the bare domain and any subdomain of it. Matching
-    is on label boundaries: ``*.example.com`` must never match
-    ``notexample.com``.
+    ``example.com`` matches that host and nothing else. ``*.example.com``
+    additionally matches any subdomain of it. Matching is on label boundaries,
+    so ``*.example.com`` never matches ``notexample.com``.
+
+    The distinction is load-bearing. Subdomains are frequently a different
+    trust boundary from their apex -- user-content platforms hand them out to
+    anyone -- so an operator who writes a bare hostname must get exactly that
+    host. An earlier version stripped the ``*.`` and suffix-matched
+    unconditionally, making the two forms identical and silently widening
+    every bare entry to its whole subtree.
     """
     host = normalize_host(host)
-    pattern = normalize_host(pattern.removeprefix("*."))
-    return host == pattern or host.endswith("." + pattern)
+    if pattern.startswith("*."):
+        parent = normalize_host(pattern[2:])
+        return host == parent or host.endswith("." + parent)
+    return host == normalize_host(pattern)
 
 
 def _is_private(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:

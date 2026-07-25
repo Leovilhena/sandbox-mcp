@@ -1,8 +1,14 @@
 # Fetcher policy. Mount this read-only; the container must not be able to
 # rewrite its own rules. Every omitted field falls back to the narrow default.
 
-# A leading "*." matches the bare domain and any subdomain of it, on label
-# boundaries -- "*.wikipedia.org" never matches "notwikipedia.org".
+# A bare hostname matches that host and NOTHING else. A leading "*." also
+# matches every subdomain. Both match on label boundaries, so "*.wikipedia.org"
+# never matches "notwikipedia.org".
+#
+# Pick deliberately: subdomains are often a different trust boundary from their
+# apex. "*.github.io" would allow anything anyone publishes there, while
+# "docs.python.org" is exactly one host.
+#
 # There is no wildcard for "everything": an empty allow list is a startup
 # error rather than an implicit allow-all.
 allow:

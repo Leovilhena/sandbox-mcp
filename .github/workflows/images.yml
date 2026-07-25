@@ -50,12 +50,23 @@ jobs:
       - name: Export for scanning
         run: podman save -o /tmp/${{ matrix.image }}.tar ${{ matrix.image }}:ci
 
-      # Reported, not enforced. The base image currently carries HIGH/CRITICAL
-      # CVEs with no fixed version available upstream; failing the build on
-      # findings nobody can act on trains people to ignore the scanner. See
-      # SECURITY.md, which states this rather than hiding it.
-      - name: Trivy
+      # CRITICALs fail the build; HIGHs are reported. The remaining HIGHs have
+      # no fixed version available upstream, and failing on findings nobody can
+      # act on trains people to ignore the scanner. CRITICAL is currently zero
+      # (purging perl-base removed all four), so this gate holds the line
+      # rather than starting out red. See SECURITY.md.
+      - name: Trivy (fail on CRITICAL)
         uses: aquasecurity/trivy-action@0.28.0
+        with:
+          input: /tmp/${{ matrix.image }}.tar
+          severity: CRITICAL
+          scanners: vuln
+          format: table
+          exit-code: "1"
+
+      - name: Trivy (report HIGH+CRITICAL to code scanning)
+        uses: aquasecurity/trivy-action@0.28.0
+        if: always()
         with:
           input: /tmp/${{ matrix.image }}.tar
           severity: HIGH,CRITICAL

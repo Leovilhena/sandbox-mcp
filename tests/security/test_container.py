@@ -198,19 +198,35 @@ class TestRunawayContainment:
         assert "exit code -9" in out
 
     async def test_sleeping_process_is_killed_at_the_wall_cap(self, sandbox: Sandbox) -> None:
-        # Needs CAP_KILL: the server is root but the process is another uid.
-        # Without it this silently fails and the process outlives the call.
-        out = await sandbox.sh("sleep 300")
+        # Needs CAP_KILL: the server runs as container-root but the process is
+        # another uid, and signalling across uids requires it.
+        #
+        # Assert the process is GONE, not that the server said "timed out".
+        # timed_out is set the moment proc.wait() raises, before any kill is
+        # attempted -- so asserting on it passes even with CAP_KILL removed and
+        # the sleep still running. An earlier version of this test did exactly
+        # that, and also checked for the absence of a string nothing emits.
+        out = await sandbox.sh("echo $$ > /workspace/sleeper.pid; exec sleep 300")
         assert "timed out" in out
-        assert "STILL_ALIVE" not in await sandbox.sh("echo ok")
+
+        pid = (await sandbox.call("read_file", path="sleeper.pid")).strip()
+        assert pid.isdigit(), f"expected a pid, got {pid!r}"
+        alive = await sandbox.sh(f"kill -0 {pid} 2>/dev/null && echo ALIVE || echo GONE")
+        assert "GONE" in alive, f"pid {pid} survived its wall-clock timeout"
 
     async def test_fork_bomb_does_not_degrade_the_sandbox(self, sandbox: Sandbox) -> None:
         # A fork bomb exits 0 immediately while leaving children behind; those
         # survivors would otherwise exhaust the exec user's process budget for
         # the lifetime of the container.
+        #
+        # The canary must actually fork. `echo HEALTHY` is a bash builtin and
+        # needs no fork, so it succeeds even with the budget fully exhausted --
+        # which is how an earlier version of this test passed with the
+        # process-group sweep removed.
         await sandbox.sh(":(){ :|:& };: 2>/dev/null; echo launched")
         time.sleep(3)
-        assert "HEALTHY" in await sandbox.sh("echo HEALTHY")
+        canary = await sandbox.sh("$(command -v true) && echo FORK_OK || echo FORK_FAILED")
+        assert "FORK_OK" in canary, f"exec uid cannot fork after the bomb: {canary}"
 
     async def test_output_flood_is_truncated(self, sandbox: Sandbox) -> None:
         out = await sandbox.sh("yes PADDING | head -c 5000000")
@@ -220,6 +236,8 @@ class TestRunawayContainment:
 
 class TestPolicyEnforcement:
     async def test_disallowed_language_is_refused(self, sandbox: Sandbox) -> None:
+        # Refused by policy before anything is executed, which is why the
+        # language need not even exist in the image (perl is purged from it).
         out = await sandbox.call("run_script", language="perl", source="print 1")
         assert "not allowed" in out
 

@@ -86,18 +86,29 @@ Stating these plainly matters more than the list above.
   can be fooled by the same payload, so redundancy buys less than it appears.
 - **The language allowlist, when the shell is enabled.** `languages:`
   constrains `run_script` only. With `shell.enabled: true`, `run_command` can
-  invoke any interpreter present in the image — the base image ships `perl`,
-  for instance, whether or not you allowlisted it. Treat the language list as
-  ergonomics, not containment. If you need it to be a boundary, set
+  invoke any interpreter present in the image — `python3` and `bash` are both
+  there by necessity, whether or not you allowlisted them. Treat the language
+  list as ergonomics, not containment. If you need it to be a boundary, set
   `shell.enabled: false`; the confinement that always holds is the container,
   the resource limits, and the unprivileged uid.
+
+  (`perl` used to be the example here. It is now purged from the image — see
+  below — which removes one interpreter but does not change the principle.)
 - **Vulnerabilities in the base image.** `python:3.12-slim` carries the usual
-  Debian CVE backlog — at the time of writing, 23 HIGH/CRITICAL with **no
-  fixed version available upstream**, mostly in `perl-base`. None are
-  reachable without already having code execution inside the sandbox, which
-  is the sandbox's normal operating assumption, but they are real. Rebuild
-  regularly and run `make scan-image`; a smaller base is a worthwhile change
-  if this matters to you.
+  Debian CVE backlog. An independent audit found 23 HIGH/CRITICAL with no
+  fixed version available upstream, 8 of them in `perl-base`; that package is
+  now purged at build time, taking the count to **15 HIGH and 0 CRITICAL**.
+  The remainder sit in `util-linux`, `ncurses`, and `shadow`, still with no
+  upstream fix. None are reachable without already having code execution
+  inside the sandbox, which is the sandbox's normal operating assumption, but
+  they are real. Rebuild regularly and run `make scan-image`.
+
+  Migrating to Alpine was measured rather than assumed: it eliminates all of
+  them, but musl's resolver hangs for the full wall-clock timeout under
+  `--dns=none` where glibc fails in ~0.4s, and the killed process becomes a
+  permanent zombie that erodes the exec uid's process budget. That is the
+  fork-bomb-survivor failure reached by a new, non-malicious route, so it is
+  not a safe swap without fixing that first.
 - **DNS rebinding.** The fetcher resolves a hostname, checks the addresses,
   and then makes the request by name — so a resolver that returns a public
   address to the check and a private one to the connection defeats the SSRF

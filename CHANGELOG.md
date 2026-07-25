@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-07-25
+
+Everything here comes from an independent audit by a different model
+(`AUDIT-fable5-2026-07-25.md`, in the tree). Its most useful findings were
+about controls that *looked* verified and were not.
+
+### Security
+- **BREAKING — a bare hostname in `allow`/`deny` now matches only that host.**
+  It previously matched every subdomain too: `*.` was stripped and both forms
+  suffix-matched identically, so `docs.python.org` also allowed
+  `evil.docs.python.org`. There was no way to express "this host and not its
+  subtree". Subdomains are frequently a different trust boundary from their
+  apex, so this silently widened every bare entry. The change **narrows**
+  existing policies, which is the safe direction; add `*.` where you relied on
+  the old behaviour.
+- **`perl-base` is purged from the executor image.** It carried 8 of the 23
+  HIGH/CRITICAL CVEs, including **all four CRITICALs**, none with an upstream
+  fix; it was also an interpreter the language allowlist does not gate. The
+  image now scans **15 HIGH, 0 CRITICAL**, and the build fails if `perl`
+  reappears.
+- CI now **fails on CRITICAL** image CVEs, and reports HIGH to code scanning.
+
+### Fixed
+- **Two container tests were vacuous** — they passed with the control they
+  claimed to verify deleted:
+  - `test_sleeping_process_is_killed_at_the_wall_cap` asserted on the string
+    `"timed out"`, which is set the moment `proc.wait()` raises — *before* any
+    kill is attempted — and then checked for the absence of a string no code
+    path ever emits. It passed with `CAP_KILL` removed and the process still
+    running. It now records the sandboxed process's own PID and asserts the
+    process is actually gone.
+  - `test_fork_bomb_does_not_degrade_the_sandbox` used `echo HEALTHY` as its
+    canary; `echo` is a bash builtin and never forks, so it succeeded with the
+    process budget fully exhausted. It passed with the unconditional
+    process-group sweep removed. The canary now forks a real process.
+
+  Both rewrites were verified the only way that means anything: by deleting
+  `CAP_KILL` and the sweep again and confirming the tests go red.
+
+### Notes
+- Migrating to Alpine was measured, not assumed: it eliminates all 23 CVEs but
+  musl's resolver hangs for the full wall-clock timeout under `--dns=none`
+  (glibc fails in ~0.4s) and the killed process becomes a permanent zombie,
+  reaching the fork-bomb-survivor failure by a new route. Not a safe swap yet.
+  Raw rlimit behaviour was verified identical on musl and glibc.
+
 ## [0.4.0] - 2026-07-25
 
 ### Added
@@ -190,7 +236,8 @@ Known, documented in `SECURITY.md` rather than fixed:
 - The `python:3.12-slim` base carries 23 HIGH/CRITICAL CVEs with no upstream
   fix available (mostly `perl-base`); `make scan-image` reports them.
 
-[Unreleased]: https://github.com/leovilhena/sandbox-mcp/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/leovilhena/sandbox-mcp/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.1.0...v0.2.0

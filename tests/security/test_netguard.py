@@ -38,6 +38,26 @@ def test_matches(host: str, pattern: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("host", "pattern", "expected"),
+    [
+        # A bare pattern is exactly one host. Subdomains are often a different
+        # trust boundary -- user-content platforms hand them out to anyone --
+        # so an operator writing a bare hostname must not silently get the
+        # whole subtree. This was a real bug: `*.` was stripped and both forms
+        # suffix-matched identically.
+        ("docs.python.org", "docs.python.org", True),
+        ("evil.docs.python.org", "docs.python.org", False),
+        ("user-content.github.io", "github.io", False),
+        # The wildcard form is what opts into the subtree.
+        ("evil.docs.python.org", "*.docs.python.org", True),
+        ("docs.python.org", "*.docs.python.org", True),
+    ],
+)
+def test_bare_pattern_is_exact_wildcard_is_subtree(host: str, pattern: str, expected: bool) -> None:
+    assert host_matches(host, pattern) is expected
+
+
+@pytest.mark.parametrize(
     ("host", "pattern"),
     [
         # The classic allowlist bug: substring matching instead of label
