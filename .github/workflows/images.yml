@@ -25,7 +25,7 @@ jobs:
         dockerfile: [Dockerfile.exec, Dockerfile.fetch]
     steps:
       - uses: actions/checkout@v4
-      - uses: hadolint/hadolint-action@v3.1.0
+      - uses: hadolint/hadolint-action@v3.3.0
         with:
           dockerfile: ${{ matrix.dockerfile }}
           failure-threshold: warning
