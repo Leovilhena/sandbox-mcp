@@ -8,6 +8,7 @@ DNS really fails or whether a fork bomb is really contained.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
 import socket
@@ -224,9 +225,31 @@ class TestRunawayContainment:
         # which is how an earlier version of this test passed with the
         # process-group sweep removed.
         await sandbox.sh(":(){ :|:& };: 2>/dev/null; echo launched")
-        time.sleep(3)
-        canary = await sandbox.sh("$(command -v true) && echo FORK_OK || echo FORK_FAILED")
-        assert "FORK_OK" in canary, f"exec uid cannot fork after the bomb: {canary}"
+
+        # Recovery is not instantaneous, and how long it takes is not a
+        # property this test is entitled to assert. The sweep kills the process
+        # group, but the kernel still has to reap the survivors before the pids
+        # cgroup has room again, and that takes as long as the machine is busy.
+        #
+        # This was a fixed `time.sleep(3)` -- a guess at that reap time. On a
+        # loaded CI runner the guess was wrong: the canary ran while the budget
+        # was still exhausted, timed out at 10s, and failed. Worse, the sandbox
+        # is session-scoped, so the *next* test inherited a container that still
+        # could not fork -- one slow reap failed two tests, which is what made
+        # this look like flakiness rather than a bug in the test.
+        #
+        # Polling to a deadline keeps the security property exactly as strong:
+        # the sandbox MUST recover, and one that never does still fails. Only
+        # the guess about *how fast* is gone. Returning the moment it recovers
+        # also guarantees the next test starts from a healthy container.
+        deadline = time.monotonic() + 60.0
+        canary = ""
+        while time.monotonic() < deadline:
+            canary = await sandbox.sh("$(command -v true) && echo FORK_OK || echo FORK_FAILED")
+            if "FORK_OK" in canary:
+                return
+            await asyncio.sleep(2)
+        pytest.fail(f"exec uid could not fork within 60s of the bomb: {canary}")
 
     async def test_output_flood_is_truncated(self, sandbox: Sandbox) -> None:
         out = await sandbox.sh("yes PADDING | head -c 5000000")
