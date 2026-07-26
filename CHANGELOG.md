@@ -15,8 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Fixed in config rather than by installing the extra in CI, because "the
     optional extractor is not installed" is the case the guarded imports exist
     to handle, and CI should keep exercising it.
-  - The `Images` workflow could not resolve `aquasecurity/trivy-action@0.28.0`;
-    that tag no longer exists upstream. Now pinned to `0.36.0`.
+  - The `Images` workflow could not resolve `aquasecurity/trivy-action@0.28.0`.
+    Upstream tags this action `v`-prefixed (`v0.36.0`), and the unprefixed
+    `0.28.0` tag this repo pinned has since been removed, so the reference
+    stopped resolving. Now pinned to `v0.36.0`, which was confirmed to exist
+    against the upstream ref API.
+
+    Worth recording: Dependabot's own PR for this proposed bare `0.36.0`,
+    copying the malformed style of the pin it was replacing. That tag has
+    never existed, so merging that PR would have left the workflow just as
+    broken.
 
 ### Changed
 - `fetch_url` accepts `uri` as an alias for `url`. Small models get the

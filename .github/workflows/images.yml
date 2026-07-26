@@ -56,7 +56,7 @@ jobs:
       # (purging perl-base removed all four), so this gate holds the line
       # rather than starting out red. See SECURITY.md.
       - name: Trivy (fail on CRITICAL)
-        uses: aquasecurity/trivy-action@0.36.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           input: /tmp/${{ matrix.image }}.tar
           severity: CRITICAL
@@ -65,7 +65,7 @@ jobs:
           exit-code: "1"
 
       - name: Trivy (report HIGH+CRITICAL to code scanning)
-        uses: aquasecurity/trivy-action@0.36.0
+        uses: aquasecurity/trivy-action@v0.36.0
         if: always()
         with:
           input: /tmp/${{ matrix.image }}.tar
