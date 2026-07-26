@@ -31,7 +31,7 @@ dependencies = [
 # Optional: a real content extractor, markedly better than the builtin stdlib
 # stripper on articles. Heavyweight (pulls lxml), so it is opt-in and the
 # fetch image does not carry it unless you build with this extra.
-trafilatura = ["trafilatura>=2.0"]
+trafilatura = ["trafilatura>=2.1.0"]
 dev = [
   "pytest>=9.1.1",
   "pytest-asyncio>=1.4.0",
