@@ -77,10 +77,27 @@ def build_server(policy: FetchPolicy, audit: AuditLog) -> FastMCP:
         description=(
             f"Fetch the text content of a web page. Only these hosts can be fetched: {allowed}. "
             "This allowlist is set by server policy and cannot be widened from here. "
-            "Content is screened before being returned; suspicious content is withheld."
+            "Content is screened before being returned; suspicious content is withheld. "
+            "Pass the address as `url`; `uri` is accepted as an alias."
         )
     )
-    async def fetch_url(url: str) -> str:
+    async def fetch_url(url: str | None = None, uri: str | None = None) -> str:
+        """Fetch a page. `uri` is an alias for `url`.
+
+        Small models get this parameter name wrong. Observed live on
+        2026-07-26: an 8B called this with {'uri': 'https://wttr.in/...'},
+        pydantic rejected it for a missing `url`, and the model then answered
+        the weather question from imagination rather than retrying. A silently
+        invented forecast is a far worse outcome than accepting a second
+        spelling, so both are accepted.
+
+        Only these two names, and only as a rename -- nothing about what may
+        be fetched changes. The value still goes through the identical
+        allowlist, denylist and SSRF checks.
+        """
+        url = url or uri
+        if not url:
+            return "Refused: no address given. Pass the page address as `url`."
         if not deps.limiter.allow():
             deps.audit.write(Event.RATE_LIMITED, url=url, limit=policy.limits.rate_per_minute)
             return f"Rate limit reached ({policy.limits.rate_per_minute} fetches/min)."
