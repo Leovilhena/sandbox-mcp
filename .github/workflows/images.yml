@@ -24,7 +24,7 @@ jobs:
       matrix:
         dockerfile: [Dockerfile.exec, Dockerfile.fetch]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: ${{ matrix.dockerfile }}
@@ -42,7 +42,7 @@ jobs:
           - image: sandbox-fetch
             dockerfile: Dockerfile.fetch
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build
         run: podman build -f ${{ matrix.dockerfile }} -t ${{ matrix.image }}:ci .
