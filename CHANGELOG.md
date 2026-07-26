@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **CI was red on the first public push, in both workflows.**
+  - `mypy --strict` failed on the two guarded `trafilatura` imports. The
+    package is an optional extra and CI installs only `.[dev]`, so the module
+    is *correctly* absent — the gap was that mypy had no override saying so.
+    Fixed in config rather than by installing the extra in CI, because "the
+    optional extractor is not installed" is the case the guarded imports exist
+    to handle, and CI should keep exercising it.
+  - The `Images` workflow could not resolve `aquasecurity/trivy-action@0.28.0`.
+    Upstream tags this action `v`-prefixed (`v0.36.0`), and the unprefixed
+    `0.28.0` tag this repo pinned has since been removed, so the reference
+    stopped resolving. Now pinned to `v0.36.0`, which was confirmed to exist
+    against the upstream ref API.
+
+    Worth recording: Dependabot's own PR for this proposed bare `0.36.0`,
+    copying the malformed style of the pin it was replacing. That tag has
+    never existed, so merging that PR would have left the workflow just as
+    broken.
+
+### Changed
+- `fetch_url` accepts `uri` as an alias for `url`. Small models get the
+  parameter name wrong, and an argument-validation error made one answer the
+  question from imagination instead of retrying. The alias is a rename only —
+  the value still goes through the identical allowlist, denylist and SSRF
+  checks.
+- Dependency floors raised to current releases: `mcp>=1.28.1`,
+  `pydantic>=2.13.4`, `PyYAML>=6.0.3`, `httpx>=0.28.1`, and the whole dev set
+  including `mypy>=2.3.0`, `pytest>=9.1.1` and `ruff>=0.16.0`. Verified against
+  the full suite rather than taken on trust: 225 tests, ruff and `mypy
+  --strict` all pass on the upgraded toolchain.
+- Both runtime images move from `python:3.12-slim` to `python:3.14-slim`, and
+  3.14 joins the CI matrix — shipping images on a version CI never exercised
+  was a real gap.
+- GitHub Actions pinned forward: `checkout@v7`, `setup-python@v7`,
+  `codeql-action@v4`, `hadolint-action@v3.3.0`.
+
 ## [0.8.0] - 2026-07-25
 
 ### Added
@@ -318,12 +354,12 @@ Known, documented in `SECURITY.md` rather than fixed:
 - The `python:3.12-slim` base carries 23 HIGH/CRITICAL CVEs with no upstream
   fix available (mostly `perl-base`); `make scan-image` reports them.
 
-[Unreleased]: https://github.com/leovilhena/sandbox-mcp/compare/v0.8.0...HEAD
-[0.8.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/leovilhena/sandbox-mcp/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/leovilhena/sandbox-mcp/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Leovilhena/sandbox-mcp/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Leovilhena/sandbox-mcp/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/Leovilhena/sandbox-mcp/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/Leovilhena/sandbox-mcp/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/Leovilhena/sandbox-mcp/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/Leovilhena/sandbox-mcp/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/Leovilhena/sandbox-mcp/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/Leovilhena/sandbox-mcp/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Leovilhena/sandbox-mcp/releases/tag/v0.1.0

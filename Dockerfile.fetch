@@ -1,18 +1,30 @@
 # syntax=docker/dockerfile:1
-FROM python:3.12-slim AS build
+FROM python:3.14-slim AS build
 
 WORKDIR /build
 COPY pyproject.toml README.md LICENSE ./
 COPY src/ src/
 RUN pip install --no-cache-dir --target=/install .
 
-FROM python:3.12-slim
+FROM python:3.14-slim
 
 # Unlike the executor, this server never drops privileges per call because it
 # never runs anything -- so it runs unprivileged from PID 1 and needs no
 # capabilities at all. Run it with --cap-drop=ALL.
 RUN groupadd -r sandboxfetch --gid=10003 \
-    && useradd -r -g sandboxfetch --uid=10003 --home-dir=/nonexistent --shell=/usr/sbin/nologin sandboxfetch
+    && useradd -r -g sandboxfetch --uid=10003 --home-dir=/nonexistent --shell=/usr/sbin/nologin sandboxfetch \
+    # Same purge the executor image has carried since v0.5.0, for the same
+    # four CRITICALs -- CVE-2026-13221, CVE-2026-42496, CVE-2026-57433 and
+    # CVE-2026-8376 -- none of which has a fixed version available upstream.
+    # This image was on a base that did not ship them; moving to 3.14-slim
+    # (Debian 13.6) surfaced them here too.
+    #
+    # The argument is even simpler than it was for the executor: this server
+    # never runs anything at all, so an interpreter in the image is pure
+    # attack surface with no offsetting use. The `! command -v perl` guard
+    # fails the build loudly if a future base image reintroduces it.
+    && dpkg --purge --force-depends --force-remove-essential perl-base \
+    && ! command -v perl
 
 COPY --from=build --chown=root:root --chmod=555 /install /opt/sandbox
 

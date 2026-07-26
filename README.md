@@ -5,13 +5,13 @@
 **Let an LLM fetch the web, write scripts, and run them — without letting it do
 those things anywhere near your agent's process.**
 
-[![CI](https://github.com/leovilhena/sandbox-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/leovilhena/sandbox-mcp/actions/workflows/ci.yml)
-[![Images](https://github.com/leovilhena/sandbox-mcp/actions/workflows/images.yml/badge.svg)](https://github.com/leovilhena/sandbox-mcp/actions/workflows/images.yml)
-[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
+[![CI](https://github.com/Leovilhena/sandbox-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Leovilhena/sandbox-mcp/actions/workflows/ci.yml)
+[![Images](https://github.com/Leovilhena/sandbox-mcp/actions/workflows/images.yml/badge.svg)](https://github.com/Leovilhena/sandbox-mcp/actions/workflows/images.yml)
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Checked with mypy](https://img.shields.io/badge/mypy-strict-2a6db2)](pyproject.toml)
 [![Linted with ruff](https://img.shields.io/badge/ruff-passing-261230)](pyproject.toml)
-[![Security tests](https://img.shields.io/badge/adversarial%20tests-35%20in%20containers-critical)](tests/security)
+[![Security tests](https://img.shields.io/badge/adversarial%20tests-40%20in%20containers-critical)](tests/security)
 
 </div>
 
@@ -37,7 +37,7 @@ not one convenient server.
 ## What makes this different
 
 Most sandboxes describe their guarantees. This one **attacks itself in CI** —
-35 tests run against real containers and attempt fork bombs, infinite loops,
+40 tests run against real containers and attempt fork bombs, infinite loops,
 DNS exfiltration, privilege escalation, audit forgery, path traversal, and SSRF
 via redirect. Six real bugs were found that way, none of which were visible in
 review:
