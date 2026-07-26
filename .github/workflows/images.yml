@@ -24,8 +24,8 @@ jobs:
       matrix:
         dockerfile: [Dockerfile.exec, Dockerfile.fetch]
     steps:
-      - uses: actions/checkout@v4
-      - uses: hadolint/hadolint-action@v3.1.0
+      - uses: actions/checkout@v7
+      - uses: hadolint/hadolint-action@v3.3.0
         with:
           dockerfile: ${{ matrix.dockerfile }}
           failure-threshold: warning
@@ -42,7 +42,7 @@ jobs:
           - image: sandbox-fetch
             dockerfile: Dockerfile.fetch
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build
         run: podman build -f ${{ matrix.dockerfile }} -t ${{ matrix.image }}:ci .
@@ -56,7 +56,7 @@ jobs:
       # (purging perl-base removed all four), so this gate holds the line
       # rather than starting out red. See SECURITY.md.
       - name: Trivy (fail on CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.36.0
         with:
           input: /tmp/${{ matrix.image }}.tar
           severity: CRITICAL
@@ -65,7 +65,7 @@ jobs:
           exit-code: "1"
 
       - name: Trivy (report HIGH+CRITICAL to code scanning)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@0.36.0
         if: always()
         with:
           input: /tmp/${{ matrix.image }}.tar
@@ -76,7 +76,7 @@ jobs:
           exit-code: "0"
 
       - name: Upload to code scanning
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: trivy-${{ matrix.image }}.sarif

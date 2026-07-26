@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **CI was red on the first public push, in both workflows.**
+  - `mypy --strict` failed on the two guarded `trafilatura` imports. The
+    package is an optional extra and CI installs only `.[dev]`, so the module
+    is *correctly* absent — the gap was that mypy had no override saying so.
+    Fixed in config rather than by installing the extra in CI, because "the
+    optional extractor is not installed" is the case the guarded imports exist
+    to handle, and CI should keep exercising it.
+  - The `Images` workflow could not resolve `aquasecurity/trivy-action@0.28.0`;
+    that tag no longer exists upstream. Now pinned to `0.36.0`.
+
+### Changed
+- `fetch_url` accepts `uri` as an alias for `url`. Small models get the
+  parameter name wrong, and an argument-validation error made one answer the
+  question from imagination instead of retrying. The alias is a rename only —
+  the value still goes through the identical allowlist, denylist and SSRF
+  checks.
+- Dependency floors raised to current releases: `mcp>=1.28.1`,
+  `pydantic>=2.13.4`, `PyYAML>=6.0.3`, `httpx>=0.28.1`, and the whole dev set
+  including `mypy>=2.3.0`, `pytest>=9.1.1` and `ruff>=0.16.0`. Verified against
+  the full suite rather than taken on trust: 225 tests, ruff and `mypy
+  --strict` all pass on the upgraded toolchain.
+- Both runtime images move from `python:3.12-slim` to `python:3.14-slim`, and
+  3.14 joins the CI matrix — shipping images on a version CI never exercised
+  was a real gap.
+- GitHub Actions pinned forward: `checkout@v7`, `setup-python@v7`,
+  `codeql-action@v4`, `hadolint-action@v3.3.0`.
+
 ## [0.8.0] - 2026-07-25
 
 ### Added
