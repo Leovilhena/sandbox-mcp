@@ -228,6 +228,12 @@ class FetchPolicy(_Strict):
     user_agent: Annotated[str, Field(min_length=1, max_length=256)] = (
         "sandbox-mcp/0.2 (+https://github.com/leovilhena/sandbox-mcp)"
     )
+    # Off by default (empty required_for -- deny_all provider is irrelevant
+    # unless required_for names "fetch_new_domain"). When configured, a host
+    # that isn't in `allow` gets a chance at approval instead of an outright
+    # block -- never a way to bypass `deny`, scheme, or SSRF checks, which
+    # stay hard blocks regardless. See netguard.KIND_DOMAIN_NOT_APPROVED.
+    approval: ApprovalPolicy = ApprovalPolicy()
 
     @model_validator(mode="after")
     def _review_covers_returned_text(self) -> Self:

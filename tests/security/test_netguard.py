@@ -9,7 +9,14 @@ from __future__ import annotations
 import pytest
 
 from sandbox_mcp.config import FetchPolicy
-from sandbox_mcp.netguard import BlockedError, NetGuard, host_matches, normalize_host
+from sandbox_mcp.netguard import (
+    KIND_DOMAIN_NOT_APPROVED,
+    KIND_PRIVATE_ADDRESS,
+    BlockedError,
+    NetGuard,
+    host_matches,
+    normalize_host,
+)
 
 
 def policy(**overrides: object) -> FetchPolicy:
@@ -101,6 +108,41 @@ def test_refused(guard: NetGuard, url: str) -> None:
 
 def test_allowlisted_host_is_accepted(guard: NetGuard) -> None:
     assert guard.check("https://en.wikipedia.org/wiki/Alan_Turing").host == "en.wikipedia.org"
+
+
+def test_not_allowlisted_raises_domain_not_approved_kind(guard: NetGuard) -> None:
+    # Distinct from the hard-block kinds (scheme, credentials, denylist) --
+    # this is the one case that may be approval-gated.
+    with pytest.raises(BlockedError) as exc_info:
+        guard.check("https://example.com/x")
+    assert exc_info.value.kind == KIND_DOMAIN_NOT_APPROVED
+
+
+def test_extra_allowed_host_accepts_exact_match(guard: NetGuard) -> None:
+    target = guard.check("https://example.com/x", extra_allowed_host="example.com")
+    assert target.host == "example.com"
+
+
+def test_extra_allowed_host_does_not_widen_to_other_hosts(guard: NetGuard) -> None:
+    # An approval for one domain must never cover a different one -- this is
+    # what stops an approved fetch's redirect chain from silently escaping
+    # to somewhere the operator never saw.
+    with pytest.raises(BlockedError) as exc_info:
+        guard.check("https://not-approved.example/x", extra_allowed_host="example.com")
+    assert exc_info.value.kind == KIND_DOMAIN_NOT_APPROVED
+
+
+def test_extra_allowed_host_still_enforces_denylist() -> None:
+    guard = NetGuard(policy(deny=["evil.example"]))
+    with pytest.raises(BlockedError, match="explicitly denied"):
+        guard.check("https://evil.example/x", extra_allowed_host="evil.example")
+
+
+def test_extra_allowed_host_still_enforces_private_address_check() -> None:
+    guard = NetGuard(policy())
+    with pytest.raises(BlockedError) as exc_info:
+        guard.check("https://127.0.0.1/x", extra_allowed_host="127.0.0.1")
+    assert exc_info.value.kind == KIND_PRIVATE_ADDRESS
 
 
 @pytest.mark.parametrize(

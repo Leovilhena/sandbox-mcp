@@ -26,6 +26,13 @@ class BlockedError(Exception):
 
 KIND_NOT_ALLOWLISTED = "not_allowlisted"
 KIND_PRIVATE_ADDRESS = "private_address"
+# Distinct from KIND_NOT_ALLOWLISTED on purpose: this is the one case that
+# may be approval-gated (a host simply isn't on the curated allowlist yet).
+# Scheme mismatches, embedded credentials, and explicit denylist entries stay
+# KIND_NOT_ALLOWLISTED -- those are deliberate-evasion or hard-policy
+# violations, never something a human approving "yes, fetch this domain"
+# should be able to talk past.
+KIND_DOMAIN_NOT_APPROVED = "domain_not_approved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,8 +104,15 @@ class NetGuard:
     def __init__(self, policy: FetchPolicy) -> None:
         self._policy = policy
 
-    def check(self, url: str) -> Target:
-        """Validate one URL. Returns the target, or raises BlockedError."""
+    def check(self, url: str, extra_allowed_host: str | None = None) -> Target:
+        """Validate one URL. Returns the target, or raises BlockedError.
+
+        `extra_allowed_host` is a single, exact hostname granted a one-time
+        exception (set after an operator approves an unlisted domain) -- it
+        never widens to a pattern, and it is re-checked on every call site
+        including each redirect hop, so an approval for one host can never
+        silently cover a redirect to a *different* one.
+        """
         parts = urlsplit(url)
         scheme = parts.scheme.lower()
         if scheme not in self._policy.schemes:
@@ -121,9 +135,11 @@ class NetGuard:
         if any(host_matches(host, p) for p in self._policy.deny):
             msg = f"host {host!r} is explicitly denied by policy"
             raise BlockedError(msg, kind=KIND_NOT_ALLOWLISTED)
-        if not any(host_matches(host, p) for p in self._policy.allow):
+        allowlisted = any(host_matches(host, p) for p in self._policy.allow)
+        approved = extra_allowed_host is not None and host == normalize_host(extra_allowed_host)
+        if not allowlisted and not approved:
             msg = f"host {host!r} is not in the fetch allowlist"
-            raise BlockedError(msg, kind=KIND_NOT_ALLOWLISTED)
+            raise BlockedError(msg, kind=KIND_DOMAIN_NOT_APPROVED)
 
         self._check_addresses(host)
         return Target(url=url, host=host)

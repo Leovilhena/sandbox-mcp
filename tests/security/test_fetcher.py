@@ -54,6 +54,21 @@ async def test_redirect_within_allowlist_is_followed() -> None:
     assert doc.url == target
 
 
+async def test_extra_allowed_host_permits_a_non_allowlisted_domain() -> None:
+    doc = await Fetcher(
+        policy(), transport=transport(lambda r: httpx.Response(200, text="ok", headers={"content-type": "text/plain"}))
+    ).fetch("https://example.com/x", extra_allowed_host="example.com")
+    assert doc.text == "ok"
+
+
+async def test_extra_allowed_host_does_not_cover_a_redirect_to_a_different_host() -> None:
+    # The safety property this whole feature depends on: approving one
+    # domain must never let a redirect from it silently escape to another.
+    fetcher = Fetcher(policy(), transport=redirect_to("https://evil.example/x"))
+    with pytest.raises(BlockedError):
+        await fetcher.fetch("https://example.com/start", extra_allowed_host="example.com")
+
+
 async def test_redirect_loop_is_bounded() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         del request

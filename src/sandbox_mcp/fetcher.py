@@ -148,26 +148,33 @@ class Fetcher:
         while len(self._cache) > self._cache_max:
             self._cache.popitem(last=False)
 
-    async def fetch(self, url: str) -> Document:
-        """Fetch a URL, preferring a policy-declared API route when one matches."""
-        self._guard.check(url)
+    async def fetch(self, url: str, extra_allowed_host: str | None = None) -> Document:
+        """Fetch a URL, preferring a policy-declared API route when one matches.
+
+        `extra_allowed_host` is a single approved-domain exception (see
+        NetGuard.check) -- it is passed through to every check on this call,
+        including redirects, so it never covers a hop to a different host.
+        """
+        self._guard.check(url, extra_allowed_host)
         matched = match_route(self._policy, url)
         if matched is None:
-            return await self._fetch_page(url)
+            return await self._fetch_page(url, extra_allowed_host=extra_allowed_host)
 
         route, api_url = matched
         # The rewritten URL gets the same checks as any other: a route may
         # narrow what is fetched, never widen it.
-        self._guard.check(api_url)
+        self._guard.check(api_url, extra_allowed_host)
         try:
-            return await self._fetch_api(api_url, route)
+            return await self._fetch_api(api_url, route, extra_allowed_host=extra_allowed_host)
         except (FetchError, RouteError):
             if route.on_miss == "error":
                 raise
-            return await self._fetch_page(url)
+            return await self._fetch_page(url, extra_allowed_host=extra_allowed_host)
 
-    async def _fetch_api(self, url: str, route: ApiRoute) -> Document:
-        doc = await self._fetch_page(url, accept="application/json")
+    async def _fetch_api(
+        self, url: str, route: ApiRoute, extra_allowed_host: str | None = None
+    ) -> Document:
+        doc = await self._fetch_page(url, accept="application/json", extra_allowed_host=extra_allowed_host)
         text = extract_fields(doc.text, route.extract)
         return Document(
             url=url,
@@ -175,7 +182,9 @@ class Fetcher:
             content_type=doc.content_type,
         )
 
-    async def _fetch_page(self, url: str, accept: str = _ACCEPT_PAGE) -> Document:
+    async def _fetch_page(
+        self, url: str, accept: str = _ACCEPT_PAGE, extra_allowed_host: str | None = None
+    ) -> Document:
         limits = self._policy.limits
         # Redirects are followed by hand so that every hop passes the same
         # allowlist and SSRF checks as the original URL.
@@ -190,7 +199,7 @@ class Fetcher:
                 location = response.headers.get("location")
                 if response.status_code in _REDIRECT_CODES and location:
                     current = urljoin(current, location)
-                    self._guard.check(current)
+                    self._guard.check(current, extra_allowed_host)
                     await response.aclose()
                     continue
                 return await self._read(response, current)
