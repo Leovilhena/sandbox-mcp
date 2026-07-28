@@ -188,7 +188,11 @@ def build_server(policy: ExecPolicy, audit: AuditLog) -> FastMCP:
         description=(
             f"Run a script in the sandbox. Allowed languages: {languages}. "
             "Executes with no network, under CPU/memory/process/output limits, "
-            "as an unprivileged user."
+            "as an unprivileged user. "
+            "Cannot read PDF/EPUB/DOCX or other binary documents -- no network, no "
+            "document-parsing library. To learn from a book or document, use the "
+            "library-mcp `learn`/`learn_text` tools instead; do not attempt manual "
+            "extraction here, it will not work."
         )
     )
     async def run_script(language: str, source: str) -> str:
@@ -213,7 +217,11 @@ def build_server(policy: ExecPolicy, audit: AuditLog) -> FastMCP:
         @app.tool(
             description=(
                 "Run a shell command in the sandbox. No network access; runs under "
-                "CPU/memory/process/output limits as an unprivileged user."
+                "CPU/memory/process/output limits as an unprivileged user. "
+                "Cannot read PDF/EPUB/DOCX or other binary documents -- no network, no "
+                "document-parsing tool (pdftotext etc.) installed. To learn from a book "
+                "or document, use the library-mcp `learn`/`learn_text` tools instead; "
+                "do not attempt manual extraction here, it will not work."
             )
         )
         async def run_command(command: str) -> str:
